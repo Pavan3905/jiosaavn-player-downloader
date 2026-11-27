@@ -675,16 +675,16 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   .fs-secondary-ctrl, .fs-meta-extra { display: none; }
   .fs-shell {
     justify-content: flex-start;
-    padding: 14px 20px calc(120px + env(safe-area-inset-bottom, 0px));
-    gap: 14px;
+    padding: 18px 20px calc(56px + env(safe-area-inset-bottom, 0px));
+    gap: 20px;
   }
   .fs-stage {
     flex: 0 0 auto;
     justify-content: flex-start;
-    gap: 12px;
+    gap: 16px;
   }
-  .fs-art-wrap { width: min(60vw, 232px); }
-  .fs-lyrics { height: min(36vh, 260px); }
+  .fs-art-wrap { width: min(74vw, 290px); }
+  .fs-lyrics { height: min(44vh, 330px); }
   .fs-stage-meta {
     display: flex;
     flex-direction: column;
@@ -703,7 +703,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
     overflow: hidden;
   }
   .fs-stage-meta .fs-album-sublink { margin-top: 0; }
-  .fs-footer { margin-top: 4px; margin-bottom: 0; gap: 18px; }
+  .fs-footer { margin-top: 6px; margin-bottom: 0; gap: 22px; }
   .fs-transport { gap: 28px; }
   .fs-transport .fs-btn { width: 48px; height: 48px; border-radius: 16px; }
   .fs-play { width: 72px; height: 72px; border-radius: 24px; }
