@@ -1,51 +1,102 @@
 import React, { memo } from 'react'
-import { decodeHtmlEntities } from '../utils/helpers.js'
+import { Play, Pause, Download, Loader2 } from 'lucide-react'
+import { decodeHtmlEntities, formatDuration, prefetchCollection } from '../utils/helpers.js'
 
-export const MusicCard = memo(function MusicCard({ item, type, onClick }) {
+const FALLBACK_COVER = 'https://www.jiosaavn.com/_i/3.0/artist-default-music.png'
+
+export const MusicCard = memo(function MusicCard({
+  item,
+  type,
+  onClick,
+  onQuickPlay,
+  onQuickDownload,
+  isCurrent = false,
+  isPlaying = false,
+  isDownloading = false
+}) {
+  const effectiveType = item.cardType || type || 'playlists'
   const img =
-    (item.image && item.image[item.image.length - 1] && item.image[item.image.length - 1].url) ||
+    (Array.isArray(item.image) && item.image[item.image.length - 1]?.url) ||
     (typeof item.image === 'string' ? item.image : '') ||
-    'https://www.jiosaavn.com/_i/3.0/artist-default-music.png'
+    FALLBACK_COVER
   const title = decodeHtmlEntities(item.name || item.title || '')
-  const desc = decodeHtmlEntities(
+  const rawArtist = decodeHtmlEntities(
     item.subtitle ||
-      (item.artists && item.artists.primary && item.artists.primary[0] && item.artists.primary[0].name) ||
+      item.artists?.primary?.[0]?.name ||
       item.artist ||
-      item.type ||
       ''
   )
-  const isArtist = type === 'artists'
-  const badge =
-    type === 'albums'
-      ? item.year || 'Album'
-      : type === 'playlists'
-        ? item.songCount
-          ? item.songCount + ' tracks'
-          : 'Playlist'
-        : type === 'artists'
-          ? 'Artist'
-          : ''
+
+  const isArtist = effectiveType === 'artists'
+  const isSong = effectiveType === 'songs'
+  const canQuickPlay = isSong || effectiveType === 'albums' || effectiveType === 'playlists'
+
+  const meta = isSong
+    ? [rawArtist, item.duration ? formatDuration(item.duration) : ''].filter(Boolean).join(' • ')
+    : effectiveType === 'playlists'
+      ? (item.songCount ? `${item.songCount} tracks` : rawArtist || 'Playlist')
+      : effectiveType === 'albums'
+        ? [rawArtist, item.year].filter(Boolean).join(' • ') || 'Album'
+        : 'Artist'
+
+  const handlePrefetch = () => {
+    if (!isSong) prefetchCollection(item.id, effectiveType)
+  }
 
   return (
     <div
-      className={`music-card ${isArtist ? 'artist-card' : ''}`}
+      className={`music-card ${isArtist ? 'artist-card' : ''} ${isCurrent ? 'is-current' : ''}`}
       role="button"
       tabIndex={0}
-      aria-label={`${title} (${badge || type})`}
-      onClick={() => onClick(item.id, type, item)}
+      aria-label={`${title}${meta ? `, ${meta}` : ''}`}
+      onMouseEnter={handlePrefetch}
+      onFocus={handlePrefetch}
+      onClick={() => onClick(item.id, effectiveType, item)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()
-          onClick(item.id, type, item)
+          onClick(item.id, effectiveType, item)
         }
       }}
     >
       <div className={`card-cover-wrap ${isArtist ? 'artist-avatar' : ''}`}>
         <img className="card-cover" src={img} alt={`${title} cover`} loading="lazy" decoding="async" />
-        {badge && !isArtist && <span className="card-badge">{badge}</span>}
+        {canQuickPlay && (
+          <div className="card-hover-actions">
+            {isSong && onQuickDownload ? (
+              <button
+                type="button"
+                className="card-dl-fab"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onQuickDownload(item)
+                }}
+                disabled={isDownloading}
+                title={`Download ${title}`}
+                aria-label={`Download ${title}`}
+              >
+                {isDownloading ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
+              </button>
+            ) : <span />}
+
+            <button
+              type="button"
+              className="card-play-fab"
+              onClick={(e) => {
+                e.stopPropagation()
+                if (!isSong && onQuickPlay) onQuickPlay(item.id, effectiveType)
+                else onClick(item.id, effectiveType, item)
+              }}
+              title={isCurrent && isPlaying ? 'Pause' : `Play ${title}`}
+              aria-label={isCurrent && isPlaying ? `Pause ${title}` : `Play ${title}`}
+            >
+              {isCurrent && isPlaying ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
+            </button>
+          </div>
+        )}
       </div>
       <div className="card-title" title={title}>{title}</div>
-      <div className="card-desc" title={desc}>{desc}</div>
+      <div className="card-desc" title={meta}>{meta}</div>
     </div>
   )
 })

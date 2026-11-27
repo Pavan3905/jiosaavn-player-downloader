@@ -24,8 +24,8 @@ export class GetSongSuggestionsUseCase {
         }
         const { stationid, ...suggestions } = data;
         return (Object.values(suggestions)
-            .map((element) => element && createSongPayload(element.song))
-            .filter(Boolean)
+            .filter((element) => element && element.song)
+            .map((element) => createSongPayload(element.song))
             .slice(0, limit) || []);
     }
 }

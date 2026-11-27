@@ -152,20 +152,143 @@ export function normalizeTrack(raw) {
 }
 
 export function getAudioUrlFromTrack(track, preferredQuality = '320kbps') {
-  if (!track) return ''
+  const candidates = getAudioCandidates(track, preferredQuality)
+  return candidates[0]?.url || ''
+}
+
+export function getAudioCandidates(track, preferredQuality = '320kbps') {
+  if (!track) return []
   const urls = track.downloadUrl || []
-  if (!urls.length) return ''
-  const match = urls.find((u) => u.quality === preferredQuality)
-  if (match) return match.url
+  if (!urls.length) return []
 
   const targetBitrate = parseInt(preferredQuality, 10) || 320
   const ranked = urls
+    .filter((item) => item && item.url)
     .map((item) => ({
       url: item.url,
+      quality: item.quality || '',
       bitrate: parseInt(item.quality, 10) || 0
     }))
     .sort((a, b) => b.bitrate - a.bitrate)
 
-  const fallback = ranked.find((item) => item.bitrate <= targetBitrate) || ranked[0]
-  return fallback ? fallback.url : ''
+  const preferred = ranked.filter((item) => item.bitrate <= targetBitrate)
+  const higher = ranked.filter((item) => item.bitrate > targetBitrate).reverse()
+  const ordered = [...preferred, ...higher]
+
+  const seen = new Set()
+  return ordered.filter((item) => {
+    if (seen.has(item.url)) return false
+    seen.add(item.url)
+    return true
+  })
+}
+
+export function parseLrcLyrics(rawText) {
+  const cleaned = cleanLyrics(rawText)
+  if (!cleaned) return { synced: false, lines: [] }
+
+  const rawLines = cleaned.split(/\r?\n/)
+  const timestampRegex = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g
+  const parsed = []
+  let hasTimestamps = false
+
+  for (const rawLine of rawLines) {
+    const matches = [...rawLine.matchAll(timestampRegex)]
+    if (matches.length > 0) {
+      hasTimestamps = true
+      const text = rawLine.replace(timestampRegex, '').trim()
+      if (!text) continue
+      for (const m of matches) {
+        const mins = parseInt(m[1], 10) || 0
+        const secs = parseInt(m[2], 10) || 0
+        const fracRaw = m[3] || '0'
+        const frac = parseInt(fracRaw, 10) / Math.pow(10, fracRaw.length)
+        parsed.push({ time: mins * 60 + secs + frac, text })
+      }
+    } else if (!/^\[(ti|ar|al|by|offset):/i.test(rawLine.trim())) {
+      const text = rawLine.trim()
+      if (text) parsed.push({ time: null, text })
+    }
+  }
+
+  if (hasTimestamps) {
+    const timed = parsed.filter((l) => l.time !== null).sort((a, b) => a.time - b.time)
+    if (timed.length > 0) {
+      return { synced: true, lines: timed }
+    }
+  }
+
+  return {
+    synced: false,
+    lines: cleaned
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((text) => ({ time: null, text }))
+  }
+}
+
+const CLIENT_CACHE_TTL_MS = 10 * 60 * 1000
+const collectionCache = new Map()
+const pendingCollections = new Map()
+const lyricsCache = new Map()
+
+export async function fetchCollectionCached(id, type = 'playlists') {
+  if (!id) throw new Error('Missing collection ID')
+  const key = `${type}:${id}`
+  const cached = collectionCache.get(key)
+  if (cached && Date.now() - cached.ts < CLIENT_CACHE_TTL_MS) {
+    return cached.data
+  }
+  const pending = pendingCollections.get(key)
+  if (pending) return pending
+
+  const req = (async () => {
+    const endpoint = apiUrl(`/api/${type}?id=${encodeURIComponent(id)}${type === 'playlists' ? '&limit=100' : ''}`)
+    const res = await fetch(endpoint)
+    if (!res.ok) throw new Error(`${type} not found`)
+    const json = await res.json()
+    const data = json.data || {}
+    collectionCache.set(key, { data, ts: Date.now() })
+    if (collectionCache.size > 60) {
+      const oldest = collectionCache.keys().next().value
+      collectionCache.delete(oldest)
+    }
+    return data
+  })()
+
+  pendingCollections.set(key, req)
+  try {
+    return await req
+  } finally {
+    if (pendingCollections.get(key) === req) {
+      pendingCollections.delete(key)
+    }
+  }
+}
+
+export function prefetchCollection(id, type = 'playlists') {
+  if (!id || type === 'songs' || type === 'mixed') return
+  const key = `${type}:${id}`
+  const cached = collectionCache.get(key)
+  if (cached && Date.now() - cached.ts < CLIENT_CACHE_TTL_MS) return
+  fetchCollectionCached(id, type).catch(() => {})
+}
+
+export async function fetchLyricsCached(trackId) {
+  if (!trackId) return null
+  if (lyricsCache.has(trackId)) return lyricsCache.get(trackId)
+
+  const res = await fetch(apiUrl(`/api/songs/${encodeURIComponent(trackId)}/lyrics`))
+  if (!res.ok) return null
+  const json = await res.json()
+  const raw = (json.data && (json.data.lyrics || json.data.lyrics_text)) || ''
+  if (!raw) return null
+  const result = {
+    raw,
+    copyright: json.data?.lyrics_copyright || '',
+    ...parseLrcLyrics(raw)
+  }
+  lyricsCache.set(trackId, result)
+  return result
 }

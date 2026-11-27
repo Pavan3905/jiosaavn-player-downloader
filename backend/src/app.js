@@ -6,6 +6,8 @@ import { prettyJSON } from 'hono/pretty-json';
 import { compress } from 'hono/compress';
 import { AlbumController, ArtistController, SearchController, SongController } from './modules/index.js';
 import { PlaylistController } from './modules/playlists/controllers/index.js';
+import { SearchService } from './modules/search/services/index.js';
+import { getHomeFeed } from './common/helpers/index.js';
 
 const isAllowedMediaUrl = (value) => {
     if (!value || typeof value !== 'string') return false;
@@ -81,6 +83,43 @@ export class App {
         routes.forEach((route) => {
             route.initRoutes();
             this.app.route('/api', route.controller);
+        });
+        // Aggregated & cached home discovery feed
+        this.app.get('/api/home', async (c) => {
+            const refresh = c.req.query('refresh') === '1';
+            const data = await getHomeFeed({ forceRefresh: refresh });
+            c.header('Cache-Control', refresh ? 'no-store' : 'public, max-age=60, s-maxage=300, stale-while-revalidate=1800');
+            return c.json({ success: true, data });
+        });
+        // Unified Spotify-style search overview (songs, albums, artists, playlists in 1 request)
+        const searchService = new SearchService();
+        this.app.get('/api/search/overview', async (c) => {
+            const query = (c.req.query('query') || '').trim();
+            if (!query) {
+                return c.json({ success: false, message: 'query is required' }, 400);
+            }
+            const [songs, albums, artists, playlists] = await Promise.all([
+                searchService.searchSongs({ query, page: 0, limit: 6 }).catch(() => ({ total: 0, results: [] })),
+                searchService.searchAlbums({ query, page: 0, limit: 8 }).catch(() => ({ total: 0, results: [] })),
+                searchService.searchArtists({ query, page: 0, limit: 8 }).catch(() => ({ total: 0, results: [] })),
+                searchService.searchPlaylists({ query, page: 0, limit: 8 }).catch(() => ({ total: 0, results: [] }))
+            ]);
+            c.header('Cache-Control', 'public, max-age=60, s-maxage=300');
+            return c.json({
+                success: true,
+                data: {
+                    songs: songs.results || [],
+                    albums: albums.results || [],
+                    artists: artists.results || [],
+                    playlists: playlists.results || [],
+                    totals: {
+                        songs: songs.total || 0,
+                        albums: albums.total || 0,
+                        artists: artists.total || 0,
+                        playlists: playlists.total || 0
+                    }
+                }
+            });
         });
         // Audio streaming proxy with HTTP 206 Partial Content range support
         this.app.get('/api/stream', async (c) => {

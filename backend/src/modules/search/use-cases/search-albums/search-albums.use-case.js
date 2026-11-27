@@ -4,14 +4,18 @@ import { createSearchAlbumPayload } from '../../helpers/index.js';
 export class SearchAlbumsUseCase {
     constructor() { }
     async execute({ query, limit, page }) {
+        const apiPage = Math.max(0, Number(page) || 0) + 1;
         const { data } = await useFetch({
             endpoint: Endpoints.search.albums,
             params: {
                 q: query,
-                p: page,
+                p: apiPage,
                 n: limit
             }
         });
+        if (!data) {
+            return { total: 0, start: 0, results: [] };
+        }
         return createSearchAlbumPayload(data);
     }
 }

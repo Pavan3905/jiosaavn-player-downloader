@@ -9,7 +9,7 @@ export class GetSongByLinkUseCase {
             endpoint: Endpoints.songs.link,
             params: { token, type: 'song' }
         });
-        if (!data.songs?.length)
+        if (!data?.songs?.length)
             throw new HTTPException(404, { message: 'song not found' });
         return data.songs.map((song) => createSongPayload(song));
     }

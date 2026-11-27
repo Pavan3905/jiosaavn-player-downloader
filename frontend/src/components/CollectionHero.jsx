@@ -1,5 +1,7 @@
 import React from 'react'
-import { ArrowLeft, Play, Shuffle, Download, Loader2, Music2, Disc3 } from 'lucide-react'
+import { ArrowLeft, Play, Shuffle, Download, Loader2 } from 'lucide-react'
+
+const FALLBACK_COVER = 'https://www.jiosaavn.com/_i/3.0/artist-default-music.png'
 
 export function CollectionHero({
   collection,
@@ -11,109 +13,75 @@ export function CollectionHero({
 }) {
   if (!collection) return null
 
-  const typeLabel =
-    collection.type === 'albums'
-      ? 'Album'
-      : collection.type === 'playlists'
-        ? 'Playlist'
-        : collection.type === 'artists'
-          ? 'Artist'
-          : 'Collection'
-
-  const artwork =
-    collection.image ||
-    'https://www.jiosaavn.com/_i/3.0/artist-default-music.png'
+  const artwork = collection.image || FALLBACK_COVER
+  const metaParts = [
+    collection.type === 'albums' ? 'Album' : collection.type === 'artists' ? 'Artist' : 'Playlist',
+    collection.artist,
+    collection.year,
+    collection.songCount !== undefined
+      ? `${collection.songCount} ${collection.songCount === 1 ? 'track' : 'tracks'}`
+      : ''
+  ].filter(Boolean)
 
   return (
-    <div className="collection-hero">
+    <section className="collection-hero">
       <button
+        type="button"
         className="btn-back"
         onClick={onBack}
-        title="Back to results"
-        aria-label="Back to results"
+        title="Back"
+        aria-label="Back"
       >
-        <ArrowLeft size={16} />
+        <ArrowLeft size={17} />
       </button>
 
       <div className="collection-main">
         <div className={`collection-cover-box ${collection.type === 'artists' ? 'artist-circle' : ''}`}>
-          <img
-            src={artwork}
-            alt={collection.name}
-            className="collection-art"
-          />
+          <img src={artwork} alt={collection.name} className="collection-art" />
         </div>
 
         <div className="collection-meta">
-          <div className="collection-type-tag">
-            {collection.type === 'albums' ? <Disc3 size={12} /> : <Music2 size={12} />}
-            <span>{typeLabel}</span>
-          </div>
-
           <h1 className="collection-title">{collection.name}</h1>
-
-          <div className="collection-submeta">
-            {collection.artist && (
-              <span className="collection-artist">{collection.artist}</span>
-            )}
-            {collection.year && (
-              <>
-                <span className="dot-sep">•</span>
-                <span className="collection-year">{collection.year}</span>
-              </>
-            )}
-            {collection.songCount !== undefined && (
-              <>
-                <span className="dot-sep">•</span>
-                <span className="collection-count">{collection.songCount} {collection.songCount === 1 ? 'song' : 'songs'}</span>
-              </>
-            )}
-          </div>
-
-          {collection.description && (
-            <p className="collection-desc">{collection.description}</p>
-          )}
+          <p className="collection-submeta">{metaParts.join(' · ')}</p>
 
           <div className="collection-actions">
             <button
+              type="button"
               className="btn-collection-play"
               onClick={onPlayAll}
-              title="Play All"
-              aria-label={`Play all tracks in ${collection.name}`}
+              aria-label={`Play ${collection.name}`}
             >
-              <Play size={18} fill="currentColor" />
-              <span>Play All</span>
+              <Play size={15} fill="currentColor" />
+              <span>Play</span>
             </button>
 
             <button
+              type="button"
               className="btn-collection-action"
               onClick={onShuffleAll}
-              title="Shuffle Play"
-              aria-label={`Shuffle play ${collection.name}`}
+              title="Shuffle"
+              aria-label={`Shuffle ${collection.name}`}
             >
-              <Shuffle size={16} />
+              <Shuffle size={15} />
               <span>Shuffle</span>
             </button>
 
             {collection.songCount > 0 && onDownloadAll && (
               <button
+                type="button"
                 className="btn-collection-action"
                 onClick={onDownloadAll}
                 disabled={isDownloadingAll}
-                title="Download all songs in album"
-                aria-label={`Download all songs in ${collection.name}`}
+                title="Download all tracks"
+                aria-label={`Download all tracks in ${collection.name}`}
               >
-                {isDownloadingAll ? (
-                  <Loader2 size={16} className="spin-loader" />
-                ) : (
-                  <Download size={16} />
-                )}
-                <span>{isDownloadingAll ? 'Downloading...' : 'Download All'}</span>
+                {isDownloadingAll ? <Loader2 size={15} className="spin" /> : <Download size={15} />}
+                <span>{isDownloadingAll ? 'Saving...' : 'Download'}</span>
               </button>
             )}
           </div>
         </div>
       </div>
-    </div>
+    </section>
   )
 }

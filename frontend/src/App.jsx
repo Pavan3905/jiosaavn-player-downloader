@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
-import { Compass, Disc3, ListMusic, Loader2, Mic2, Moon, Music2, Sun } from 'lucide-react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Loader2, Play, RefreshCw, ArrowUpRight } from 'lucide-react'
 import { Header } from './components/Header.jsx'
 import { TrackRow } from './components/TrackRow.jsx'
 import { MusicCard } from './components/MusicCard.jsx'
@@ -7,23 +7,35 @@ import { HomeShelf } from './components/HomeShelf.jsx'
 import { Player } from './components/Player.jsx'
 import { FullScreenPlayer } from './components/FullScreenPlayer.jsx'
 import { CollectionHero } from './components/CollectionHero.jsx'
+import { QueueDrawer } from './components/QueueDrawer.jsx'
 import { Toast } from './components/Toast.jsx'
+import { usePlayer } from './hooks/usePlayer.js'
 import {
-  normalizeTrack,
-  getAudioUrlFromTrack,
+  apiUrl,
   decodeHtmlEntities,
-  apiUrl
+  fetchCollectionCached,
+  normalizeTrack
 } from './utils/helpers.js'
-import { downloadTrackWithMetadata, resolveTrackDetails } from './utils/audioTagger.js'
+import { downloadTrackWithMetadata } from './utils/audioTagger.js'
+
+const VALID_TYPES = new Set(['all', 'songs', 'albums', 'artists', 'playlists'])
+const SEARCH_CATEGORIES = [
+  { id: 'all', label: 'All' },
+  { id: 'songs', label: 'Songs' },
+  { id: 'albums', label: 'Albums' },
+  { id: 'artists', label: 'Artists' },
+  { id: 'playlists', label: 'Playlists' }
+]
+const HOME_LANGS = ['All', 'Hindi', 'Telugu', 'Tamil', 'Kannada', 'Malayalam', 'Punjabi']
+const HOME_CLIENT_TTL_MS = 2 * 60 * 1000
+const FALLBACK_COVER = 'https://www.jiosaavn.com/_i/3.0/artist-default-music.png'
 
 export default function App() {
-  const audioRef = useRef(null)
-  if (!audioRef.current) audioRef.current = new Audio()
   const searchInputRef = useRef(null)
-  const isPlayingRef = useRef(false)
-  const searchAbortCtrlRef = useRef(null)
-  const playPromiseRef = useRef(null)
-  const homeShelvesCacheRef = useRef(null)
+  const abortRef = useRef(null)
+  const homeCacheRef = useRef(null)
+  const loadingMoreRef = useRef(false)
+  const sentinelRef = useRef(null)
 
   const [theme, setTheme] = useState(() => (
     window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
@@ -31,604 +43,250 @@ export default function App() {
 
   useLayoutEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
-    const themeColor = theme === 'dark' ? '#080b09' : '#f8fafc'
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', themeColor)
-    document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
-      ?.setAttribute('content', theme === 'dark' ? 'black-translucent' : 'default')
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#09090b' : '#fafafa')
   }, [theme])
 
-  useEffect(() => {
-    const colorScheme = window.matchMedia('(prefers-color-scheme: dark)')
-    const handleColorSchemeChange = (event) => {
-      setTheme(event.matches ? 'dark' : 'light')
-    }
-
-    colorScheme.addEventListener('change', handleColorSchemeChange)
-    return () => colorScheme.removeEventListener('change', handleColorSchemeChange)
+  const [toast, setToast] = useState({ message: '', isError: false, isVisible: false })
+  const toastTimerRef = useRef(null)
+  const showToast = useCallback((message, isError = false) => {
+    clearTimeout(toastTimerRef.current)
+    setToast({ message, isError, isVisible: true })
+    toastTimerRef.current = setTimeout(() => setToast((p) => ({ ...p, isVisible: false })), 2600)
   }, [])
 
-  const handleToggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
-  }
+  const player = usePlayer({ showToast })
 
-  // Player State
-  const [queue, setQueue] = useState([])
-  const [currentIndex, setCurrentIndex] = useState(-1)
-  const [currentTrack, setCurrentTrack] = useState(null)
-  const [isPlaying, setIsPlaying] = useState(false)
-  const [shuffle, setShuffle] = useState(false)
-  const [repeat, setRepeat] = useState('none')
-  const [volume, setVolume] = useState(0.8)
-  const [currentTime, setCurrentTime] = useState(0)
-  const [duration, setDuration] = useState(0)
-  const streamQuality = '320kbps'
-  const streamMode = 'proxy'
+  const initialParams = new URLSearchParams(window.location.search)
+  const initQ = initialParams.get('q') || ''
+  const initType = VALID_TYPES.has(initialParams.get('type')) ? initialParams.get('type') : 'all'
 
-  // Search & Content State
-  const [searchInputValue, setSearchInputValue] = useState('')
-  const [searchQuery, setSearchQuery] = useState('')
-  const [searchType, setSearchType] = useState('songs')
-  const [activeNav, setActiveNav] = useState('discover')
+  const [searchInput, setSearchInput] = useState(initQ)
+  const [searchQuery, setSearchQuery] = useState(initQ)
+  const [searchType, setSearchType] = useState(initType)
+  const [homeShelves, setHomeShelves] = useState([])
+  const [homeLang, setHomeLang] = useState('All')
+  const [isRefreshingHome, setIsRefreshingHome] = useState(false)
+
+  const [overview, setOverview] = useState(null)
   const [tracks, setTracks] = useState([])
   const [cards, setCards] = useState([])
-  const [homeShelves, setHomeShelves] = useState([])
+  const [cachedCards, setCachedCards] = useState([])
+  const [activeCollection, setActiveCollection] = useState(null)
   const [page, setPage] = useState(0)
   const [totalResults, setTotalResults] = useState(0)
   const [hasMore, setHasMore] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
-  const [isLoadingMore, setIsLoadingMore] = useState(false)
-  const isLoadingMoreRef = useRef(false)
-  const sentinelRef = useRef(null)
-
-  // View State
-  const [isFullScreenOpen, setIsFullScreenOpen] = useState(false)
-  const [downloadingTrackIds, setDownloadingTrackIds] = useState(() => new Set())
-  const [activeCollection, setActiveCollection] = useState(null)
-  const [cachedCards, setCachedCards] = useState([])
-  const [isDownloadingCollection, setIsDownloadingCollection] = useState(false)
-
-  // Lock body scroll when Full Screen is open
-  useEffect(() => {
-    if (isFullScreenOpen) {
-      document.body.style.overflow = 'hidden'
-    } else {
-      document.body.style.overflow = ''
-    }
-    return () => {
-      document.body.style.overflow = ''
-    }
-  }, [isFullScreenOpen])
-
-  // Toast State
-  const [toast, setToast] = useState({ message: '', isError: false, isVisible: false })
-  const toastTimeoutRef = useRef(null)
-
-  // Mutable ref bundle for keyboard handler to avoid listener churn
-  const stateRef = useRef({
-    volume,
-    queue,
-    currentIndex,
-    repeat,
-    shuffle,
-    isPlaying
-  })
+  const [isSearching, setIsSearching] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const [downloadingIds, setDownloadingIds] = useState(() => new Set())
+  const [isDownloadingAll, setIsDownloadingAll] = useState(false)
+  const [isFullScreen, setIsFullScreen] = useState(false)
+  const [fsTab, setFsTab] = useState('artwork')
+  const [isQueueOpen, setIsQueueOpen] = useState(false)
 
   useEffect(() => {
-    stateRef.current = {
-      volume,
-      queue,
-      currentIndex,
-      repeat,
-      shuffle,
-      isPlaying
-    }
-  }, [volume, queue, currentIndex, repeat, shuffle, isPlaying])
+    document.body.style.overflow = (isFullScreen || isQueueOpen) ? 'hidden' : ''
+    return () => { document.body.style.overflow = '' }
+  }, [isFullScreen, isQueueOpen])
 
-  const showToast = useCallback((message, isError = false) => {
-    clearTimeout(toastTimeoutRef.current)
-    setToast({ message, isError, isVisible: true })
-    toastTimeoutRef.current = setTimeout(() => {
-      setToast((prev) => ({ ...prev, isVisible: false }))
-    }, 3000)
+  const syncUrl = useCallback((q, type) => {
+    const url = new URL(window.location.href)
+    if (q) { url.searchParams.set('q', q); url.searchParams.set('type', type) }
+    else { url.searchParams.delete('q'); url.searchParams.delete('type') }
+    window.history.replaceState({ ...window.history.state, saavnQuery: q, saavnType: type }, '', url.toString())
   }, [])
 
-  // Keep isPlayingRef updated and sync media session
-  useEffect(() => {
-    isPlayingRef.current = isPlaying
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused'
-    }
-  }, [isPlaying])
-
-  // Media Session metadata update
-  useEffect(() => {
-    if (!('mediaSession' in navigator) || !currentTrack) return
-
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: currentTrack.name || 'Untitled',
-      artist: currentTrack.artist || 'Various Artists',
-      album: currentTrack.album?.name || 'Single',
-      artwork: [
-        { src: currentTrack.image || '', sizes: '150x150', type: 'image/jpeg' },
-        { src: currentTrack.coverImage || currentTrack.image || '', sizes: '500x500', type: 'image/jpeg' }
-      ]
-    })
-  }, [currentTrack])
-
-  // Initialize Audio Listeners
-  useEffect(() => {
-    const audio = audioRef.current
-    audio.volume = volume
-
-    const handleTimeUpdate = () => {
-      const curr = audio.currentTime
-      const dur = audio.duration
-      setCurrentTime(curr)
-
-      // Pre-buffering: when current song reaches >85%, resolve next track in background
-      if (dur > 0 && curr / dur > 0.85) {
-        const { queue: q, currentIndex: cIdx } = stateRef.current
-        if (cIdx + 1 < q.length && !q[cIdx + 1].detailsLoaded) {
-          resolveTrackDetails(q[cIdx + 1]).catch(() => {})
-        }
-      }
-    }
-    const handleDurationChange = () => setDuration(audio.duration || 0)
-    const handlePlay = () => setIsPlaying(true)
-    const handlePause = () => setIsPlaying(false)
-    const handleEnded = () => {
-      const { repeat: rep } = stateRef.current
-      if (rep === 'one') {
-        audio.currentTime = 0
-        audio.play().catch(() => {})
-      } else {
-        handlePlayNext()
-      }
-    }
-    const handleError = () => {
-      if (audio.src) {
-        showToast('Playback encountered a network error. Trying fallback...', true)
-      }
-    }
-
-    audio.addEventListener('timeupdate', handleTimeUpdate)
-    audio.addEventListener('durationchange', handleDurationChange)
-    audio.addEventListener('play', handlePlay)
-    audio.addEventListener('pause', handlePause)
-    audio.addEventListener('ended', handleEnded)
-    audio.addEventListener('error', handleError)
-
-    return () => {
-      audio.removeEventListener('timeupdate', handleTimeUpdate)
-      audio.removeEventListener('durationchange', handleDurationChange)
-      audio.removeEventListener('play', handlePlay)
-      audio.removeEventListener('pause', handlePause)
-      audio.removeEventListener('ended', handleEnded)
-      audio.removeEventListener('error', handleError)
-    }
-  }, [])
-
-  // Online / Offline Network detection
-  useEffect(() => {
-    const handleOnline = () => showToast('Network connection restored.')
-    const handleOffline = () => showToast('Network connection lost. Playback may stall.', true)
-    window.addEventListener('online', handleOnline)
-    window.addEventListener('offline', handleOffline)
-    return () => {
-      window.removeEventListener('online', handleOnline)
-      window.removeEventListener('offline', handleOffline)
-    }
-  }, [showToast])
-
-  // Play track at queue index
-  const playTrackAtIndex = useCallback(async (idx, customQueue = null) => {
-    const list = customQueue || stateRef.current.queue
-    if (idx < 0 || idx >= list.length) return
-    const track = list[idx]
-    stateRef.current.queue = list
-    stateRef.current.currentIndex = idx
-    setCurrentIndex(idx)
-    setCurrentTrack(track)
-
-    let audioUrl = getAudioUrlFromTrack(track, streamQuality)
-    if (!audioUrl) {
-      showToast('Resolving audio stream...')
-      try {
-        await resolveTrackDetails(track)
-        audioUrl = getAudioUrlFromTrack(track, streamQuality)
-      } catch (err) {
-        showToast(err.message || 'Could not resolve audio stream', true)
-        return
-      }
-    }
-
-    if (!audioUrl) {
-      showToast('Audio stream unavailable for this track', true)
-      return
-    }
-
-    const audio = audioRef.current
-    const finalStreamUrl = streamMode === 'direct' ? audioUrl : apiUrl(`/api/stream?url=${encodeURIComponent(audioUrl)}`)
-
-    // Safe play protection against AbortError
-    if (playPromiseRef.current) {
-      try {
-        await playPromiseRef.current
-      } catch {
-        // ignore interrupted previous play
-      }
-    }
-
-    audio.src = finalStreamUrl
-
-    playPromiseRef.current = audio.play()
-    playPromiseRef.current
-      .then(() => {
-        setIsPlaying(true)
-      })
-      .catch((err) => {
-        if (err.name !== 'AbortError') {
-          setIsPlaying(false)
-          showToast('Playback was interrupted. Press Play to start.', true)
-        }
-      })
-  }, [showToast])
-
-  const handleTogglePlayPause = () => {
-    const audio = audioRef.current
-    if (!audio.src) {
-      if (queue.length > 0) playTrackAtIndex(0)
-      return
-    }
-    if (audio.paused) {
-      playPromiseRef.current = audio.play()
-      playPromiseRef.current
-        .then(() => setIsPlaying(true))
-        .catch((err) => {
-          if (err.name !== 'AbortError') showToast('Could not resume playback', true)
-        })
-    } else {
-      audio.pause()
-      setIsPlaying(false)
-    }
-  }
-
-  const handlePlayNext = useCallback(async () => {
-    const { queue: q, currentIndex: cIdx, shuffle: shuf, repeat: rep } = stateRef.current
-    if (!q.length) return
-    let nextIdx
-    if (shuf && q.length > 1) {
-      nextIdx = Math.floor(Math.random() * q.length)
-      if (nextIdx === cIdx) nextIdx = (nextIdx + 1) % q.length
-    } else {
-      nextIdx = cIdx + 1
-    }
-
-    if (nextIdx >= q.length) {
-      if (rep === 'all') {
-        playTrackAtIndex(0)
-      } else {
-        const curr = q[cIdx]
-        if (curr && curr.id) {
-          showToast('Radio Autoplay: Finding similar songs...')
-          try {
-            const res = await fetch(apiUrl(`/api/songs/${encodeURIComponent(curr.id)}/suggestions?limit=10`))
-            if (res.ok) {
-              const json = await res.json()
-              const suggestions = (json.data || []).map(normalizeTrack).filter(Boolean)
-              if (suggestions.length > 0) {
-                const updatedQueue = [...q, ...suggestions]
-                setQueue(updatedQueue)
-                playTrackAtIndex(q.length, updatedQueue)
-                showToast(`Radio: Added ${suggestions.length} recommendations to queue`)
-                return
-              }
-            }
-          } catch {
-            // fallback
-          }
-        }
-        setIsPlaying(false)
-      }
-      return
-    }
-    playTrackAtIndex(nextIdx)
-  }, [playTrackAtIndex, showToast])
-
-  const handlePlayPrev = useCallback(() => {
-    const audio = audioRef.current
-    const { queue: q, currentIndex: cIdx } = stateRef.current
-    if (audio.currentTime > 3) {
-      audio.currentTime = 0
-      return
-    }
-    if (cIdx > 0) {
-      playTrackAtIndex(cIdx - 1)
-    } else {
-      playTrackAtIndex(q.length - 1)
-    }
-  }, [playTrackAtIndex])
-
-  const handleSeek = (newTime) => {
-    const audio = audioRef.current
-    audio.currentTime = newTime
-    setCurrentTime(newTime)
-  }
-
-  const handleVolumeChange = (newVol) => {
-    const audio = audioRef.current
-    audio.volume = newVol
-    setVolume(newVol)
-  }
-
-  // Direct 1-Click Download Handler with Visual Progress Animation
-  const handleDirectDownload = useCallback(async (track) => {
-    if (!track || downloadingTrackIds.size > 0) return
-    setDownloadingTrackIds((prev) => new Set(prev).add(track.id))
-    showToast(`Downloading “${track.name}”...`)
-    try {
-      await downloadTrackWithMetadata(track, 'none', (msg) => {
-        showToast(msg)
-      })
-      showToast(`✓ Download Complete: “${track.name}”`)
-    } catch (err) {
-      showToast(err.message || 'Download failed', true)
-    } finally {
-      setDownloadingTrackIds((prev) => {
-        const next = new Set(prev)
-        next.delete(track.id)
-        return next
-      })
-    }
-  }, [downloadingTrackIds, showToast])
-
-  const handleGoToAlbum = (album) => {
-    if (!album) return
-    if (album.id) {
-      handleCardClick(album.id, 'albums')
-    } else if (album.name && album.name !== 'Single') {
-      setActiveCollection(null)
-      executeSearch(album.name, 0, false)
-    }
-  }
-
-  const fetchHomeShelves = async (useCache = true) => {
-    searchAbortCtrlRef.current?.abort()
-    const controller = new AbortController()
-    searchAbortCtrlRef.current = controller
-    setIsLoading(true)
+  const fetchHome = useCallback(async (forceRefresh = false) => {
+    abortRef.current?.abort()
+    const ctrl = new AbortController()
+    abortRef.current = ctrl
+    if (forceRefresh) setIsRefreshingHome(true)
+    else setIsLoading(true)
+    setLoadError('')
     setActiveCollection(null)
+    setOverview(null)
     setTracks([])
     setCards([])
     setHasMore(false)
 
-    if (useCache && homeShelvesCacheRef.current) {
-      setHomeShelves(homeShelvesCacheRef.current)
+    const cached = homeCacheRef.current
+    if (!forceRefresh && cached && Date.now() - cached.ts < HOME_CLIENT_TTL_MS) {
+      setHomeShelves(cached.shelves)
       setIsLoading(false)
       return
     }
 
-    const releaseYear = new Date().getFullYear()
-    const sources = ['Hindi', 'Kannada', 'Telugu', 'Tamil', 'Malayalam', 'Punjabi']
-      .map((language) => ({
-        id: 'songs',
-        language,
-        title: language,
-        query: `new ${language.toLowerCase()} songs ${releaseYear}`
-      }))
-    const { signal } = controller
-
     try {
-      const responses = await Promise.allSettled(sources.map(async (source) => {
-        const response = await fetch(
-          apiUrl(`/api/search/songs?query=${encodeURIComponent(source.query)}&page=0&limit=20`),
-          { signal }
-        )
-        if (!response.ok) throw new Error(`Could not load ${source.title.toLowerCase()}`)
-        const json = await response.json()
-        const results = json.data?.results || []
-        return {
-          ...source,
-          items: results
-            .map(normalizeTrack)
-            .filter((track) => track && track.language.toLowerCase() === source.language.toLowerCase())
-            .filter((track) => Number.parseInt(track.year, 10) >= releaseYear)
-            .sort((a, b) => (Date.parse(b.releaseDate) || 0) - (Date.parse(a.releaseDate) || 0))
-            .slice(0, 12)
-        }
-      }))
-      if (signal.aborted || searchAbortCtrlRef.current !== controller) return
+      const res = await fetch(apiUrl(forceRefresh ? '/api/home?refresh=1' : '/api/home'), { signal: ctrl.signal })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const json = await res.json()
+      const shelves = (json.data?.shelves || [])
+        .map((s) => ({
+          ...s,
+          items: (s.items || []).map((item) => (
+            item.cardType === 'songs' || item.type === 'song'
+              ? { ...(normalizeTrack(item) || item), cardType: 'songs' }
+              : item
+          ))
+        }))
+        .filter((s) => s.items.length > 0)
 
-      const shelves = responses
-        .filter((result) => result.status === 'fulfilled' && result.value.items.length > 0)
-        .map((result) => result.value)
-      if (shelves.length === 0 && responses.some((result) => result.status === 'rejected')) {
-        throw new Error('Could not load music shelves')
-      }
+      if (ctrl.signal.aborted || abortRef.current !== ctrl) return
+      if (!shelves.length) throw new Error('Empty feed')
+      homeCacheRef.current = { shelves, ts: Date.now() }
       setHomeShelves(shelves)
-      homeShelvesCacheRef.current = shelves
+      if (forceRefresh) showToast('Feed refreshed')
     } catch (err) {
-      if (!signal.aborted && searchAbortCtrlRef.current === controller && err.name !== 'AbortError') {
-        showToast(err.message || 'Could not load music shelves', true)
+      if (!ctrl.signal.aborted && abortRef.current === ctrl && err.name !== 'AbortError') {
+        setLoadError('Could not load music feed. Please try again.')
       }
     } finally {
-      if (searchAbortCtrlRef.current === controller) {
+      if (abortRef.current === ctrl) {
         setIsLoading(false)
+        setIsRefreshingHome(false)
       }
     }
-  }
+  }, [showToast])
 
-  // Search songs when query is present
-  const executeSearch = async (query, pageNum = 0, append = false, category = searchType) => {
+  const runSearch = useCallback(async (query, pageNum = 0, append = false, category = searchType) => {
     const trimmed = (query || '').trim()
     if (!trimmed) {
-      fetchHomeShelves()
+      syncUrl('', category)
+      fetchHome(false)
       return
     }
+    syncUrl(trimmed, category)
+    setLoadError('')
 
     if (!append) {
-      if (searchAbortCtrlRef.current) searchAbortCtrlRef.current.abort()
-      searchAbortCtrlRef.current = new AbortController()
-      setIsLoading(true)
+      abortRef.current?.abort()
+      abortRef.current = new AbortController()
       setActiveCollection(null)
-      setCards([])
+      setIsSearching(true)
+      const hasExistingResults = Boolean(overview || tracks.length || cards.length)
+      if (!hasExistingResults) setIsLoading(true)
     } else {
-      setIsLoadingMore(true)
-      isLoadingMoreRef.current = true
+      loadingMoreRef.current = true
     }
 
-    const signal = searchAbortCtrlRef.current?.signal
-
+    const ctrl = abortRef.current
     try {
+      if (category === 'all') {
+        const res = await fetch(apiUrl(`/api/search/overview?query=${encodeURIComponent(trimmed)}`), { signal: ctrl?.signal })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const json = await res.json()
+        if (ctrl?.signal.aborted) return
+        const d = json.data || {}
+        setOverview({
+          songs: (d.songs || []).map(normalizeTrack).filter(Boolean),
+          albums: d.albums || [],
+          artists: d.artists || [],
+          playlists: d.playlists || [],
+          totals: d.totals || {}
+        })
+        setTracks([])
+        setCards([])
+        setHasMore(false)
+        return
+      }
+
       const res = await fetch(
         apiUrl(`/api/search/${category}?query=${encodeURIComponent(trimmed)}&page=${pageNum}&limit=25`),
-        { signal }
+        { signal: ctrl?.signal }
       )
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const json = await res.json()
-      const rawResults = json.data?.results || []
-      const normalized = category === 'songs' ? rawResults.map(normalizeTrack).filter(Boolean) : rawResults
+      const raw = json.data?.results || []
+      const normalized = category === 'songs' ? raw.map(normalizeTrack).filter(Boolean) : raw
       const total = Number(json.data?.total) || 0
+      if (ctrl?.signal.aborted) return
 
+      setOverview(null)
       setPage(pageNum)
       setTotalResults(total)
-      setHasMore(total > (pageNum + 1) * 25 || normalized.length === 25)
+      setHasMore(normalized.length > 0 && (total > (pageNum + 1) * 25 || normalized.length === 25))
 
-      if (category === 'songs' && append) {
-        setTracks((prev) => {
-          const seen = new Set(prev.map((t) => t.id))
-          const fresh = normalized.filter((t) => !seen.has(t.id))
-          return [...prev, ...fresh]
-        })
-        setQueue((prev) => {
-          const seen = new Set(prev.map((t) => t.id))
-          const fresh = normalized.filter((t) => !seen.has(t.id))
-          return [...prev, ...fresh]
-        })
-      } else if (category === 'songs') {
-        setTracks(normalized)
-        setQueue(normalized)
+      if (category === 'songs') {
         setCards([])
-      } else if (append) {
-        setCards((prev) => {
-          const seen = new Set(prev.map((item) => item.id))
-          return [...prev, ...normalized.filter((item) => !seen.has(item.id))]
-        })
-        setTracks([])
+        if (append) {
+          setTracks((prev) => {
+            const seen = new Set(prev.map((t) => t.id))
+            return [...prev, ...normalized.filter((t) => !seen.has(t.id))]
+          })
+          player.setQueue((prev) => {
+            const seen = new Set(prev.map((t) => t.id))
+            return [...prev, ...normalized.filter((t) => !seen.has(t.id))]
+          })
+        } else {
+          setTracks(normalized)
+          player.setQueue(normalized)
+        }
       } else {
-        setCards(normalized)
         setTracks([])
+        setCards((prev) => {
+          if (!append) return normalized
+          const seen = new Set(prev.map((c) => c.id))
+          return [...prev, ...normalized.filter((c) => !seen.has(c.id))]
+        })
       }
     } catch (err) {
-      if (err.name !== 'AbortError') {
-        showToast('Could not load search results', true)
+      if (err.name !== 'AbortError' && !append) {
+        setLoadError('Could not load search results.')
       }
     } finally {
-      setIsLoading(false)
-      setIsLoadingMore(false)
-      isLoadingMoreRef.current = false
+      if (abortRef.current === ctrl) {
+        setIsLoading(false)
+        setIsSearching(false)
+      }
+      loadingMoreRef.current = false
     }
-  }
+  }, [cards.length, fetchHome, overview, player, searchType, syncUrl, tracks.length])
 
-  // Infinite Scroll Auto-loader on Scroll
-  const handleLoadMore = useCallback(() => {
-    if (
-      isLoading ||
-      isLoadingMoreRef.current ||
-      !hasMore ||
-      activeCollection
-    ) {
-      return
-    }
-    isLoadingMoreRef.current = true
-    setIsLoadingMore(true)
-    executeSearch(searchQuery, page + 1, true, searchType)
-  }, [isLoading, hasMore, activeCollection, searchQuery, searchType, page])
+  // Live Spotify-style search-as-you-type
+  useEffect(() => {
+    const trimmed = searchInput.trim()
+    if (trimmed === searchQuery.trim()) return
+    const timer = setTimeout(() => {
+      setSearchQuery(trimmed)
+      runSearch(trimmed, 0, false, searchType)
+    }, trimmed ? 260 : 0)
+    return () => clearTimeout(timer)
+  }, [searchInput, searchQuery, searchType, runSearch])
 
   useEffect(() => {
-    const sentinel = sentinelRef.current
-    if (!sentinel) return
-
-    const observer = new IntersectionObserver(
+    const el = sentinelRef.current
+    if (!el) return
+    const obs = new IntersectionObserver(
       (entries) => {
-        if (entries[0]?.isIntersecting) {
-          handleLoadMore()
+        if (entries[0]?.isIntersecting && !isLoading && !loadingMoreRef.current && hasMore && !activeCollection && searchType !== 'all') {
+          runSearch(searchQuery, page + 1, true, searchType)
         }
       },
-      {
-        root: null,
-        rootMargin: '450px',
-        threshold: 0
-      }
+      { rootMargin: '450px' }
     )
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [isLoading, hasMore, activeCollection, searchQuery, page, searchType, runSearch])
 
-    observer.observe(sentinel)
-    return () => observer.disconnect()
-  }, [handleLoadMore])
-
-  const handleSearchChange = (val) => {
-    setSearchInputValue(val)
-  }
-
-  const handleSearchSubmit = () => {
-    const query = searchInputValue.trim()
-    setSearchQuery(query)
-    setActiveNav(query ? searchType : 'discover')
-    executeSearch(query, 0, false, searchType)
-  }
-
-  const handleSearchTypeChange = (type) => {
-    setSearchType(type)
-    setActiveNav(type)
-    if (!searchQuery.trim()) return
-    executeSearch(searchQuery, 0, false, type)
-  }
-
-  const handleSearchClear = () => {
-    searchAbortCtrlRef.current?.abort()
-    setSearchInputValue('')
-    setSearchQuery('')
-    setActiveNav('discover')
-    setActiveCollection(null)
-    setTotalResults(0)
-    fetchHomeShelves()
-  }
-
-  const handleBrowseCategory = (type) => {
-    if (searchQuery.trim() || searchInputValue || activeCollection) {
-      handleSearchClear()
-    }
-    setSearchType(type)
-    setActiveNav(type)
-    searchInputRef.current?.focus()
-  }
-
-  // Load Album / Playlist / Artist details
-  const handleCardClick = useCallback(async (id, type = 'playlists', { fromHistory = false } = {}) => {
+  const openCollection = useCallback(async (id, type = 'playlists', { fromHistory = false } = {}) => {
+    window.scrollTo({ top: 0, behavior: 'instant' })
     setIsLoading(true)
-    if (cards.length > 0) {
-      setCachedCards(cards)
-    }
+    setLoadError('')
+    if (cards.length > 0) setCachedCards(cards)
 
     try {
-      const endpoint = apiUrl(`/api/${type}?id=${encodeURIComponent(id)}${type === 'playlists' ? '&limit=100' : ''}`)
-      const res = await fetch(endpoint)
-      if (!res.ok) throw new Error(`${type} not found`)
-      const json = await res.json()
-      const data = json.data || {}
-      const rawList = type === 'artists' ? data.topSongs || [] : data.songs || []
-      const normalized = rawList.map(normalizeTrack).filter(Boolean)
+      const data = await fetchCollectionCached(id, type)
+      const list = (type === 'artists' ? data.topSongs : data.songs) || []
+      const normalized = list.map(normalizeTrack).filter(Boolean)
+      const imgUrl = (Array.isArray(data.image) && data.image.at(-1)?.url) || (typeof data.image === 'string' ? data.image : '') || ''
+      const artistNames = data.artists?.primary?.map((a) => a.name).join(', ') || data.artist || ''
 
-      const imgUrl =
-        (data.image && data.image[data.image.length - 1] && data.image[data.image.length - 1].url) ||
-        (typeof data.image === 'string' ? data.image : '') ||
-        ''
-      const artistNames =
-        (data.artists && data.artists.primary && data.artists.primary.map((a) => a.name).join(', ')) ||
-        data.artist ||
-        ''
+      if (!fromHistory) {
+        window.history.replaceState({ ...window.history.state, saavnScrollY: window.scrollY }, '', window.location.href)
+        window.history.pushState({ ...window.history.state, saavnCollection: { id: data.id || id, type } }, '', window.location.href)
+      }
 
-      const colObj = {
+      setActiveCollection({
         id: data.id || id,
         type,
         name: decodeHtmlEntities(data.name || data.title || 'Collection'),
@@ -637,478 +295,580 @@ export default function App() {
         artist: artistNames,
         songCount: normalized.length,
         description: decodeHtmlEntities(data.description || '')
-      }
-
-      if (!fromHistory) {
-        window.history.replaceState(
-          { ...window.history.state, saavnScrollY: window.scrollY },
-          '',
-          window.location.href
-        )
-        window.history.pushState(
-          { ...window.history.state, saavnCollection: { id: data.id || id, type } },
-          '',
-          window.location.href
-        )
-      }
-
-      window.scrollTo({ top: 0, behavior: 'smooth' })
-      setActiveCollection(colObj)
+      })
       setTracks(normalized)
-      setQueue(normalized)
+      player.setQueue(normalized)
       setHasMore(false)
+      window.scrollTo({ top: 0, behavior: 'instant' })
     } catch (err) {
-      showToast(err.message || 'Could not load entity details', true)
+      showToast(err.message || 'Could not load collection', true)
     } finally {
       setIsLoading(false)
     }
-  }, [cards, showToast])
+  }, [cards, player, showToast])
+
+  const playCollectionQuick = useCallback(async (id, type = 'playlists') => {
+    try {
+      const data = await fetchCollectionCached(id, type)
+      const list = ((type === 'artists' ? data.topSongs : data.songs) || []).map(normalizeTrack).filter(Boolean)
+      if (!list.length) return showToast('No playable tracks found', true)
+      player.playQueue(list, 0)
+      showToast(`Playing “${decodeHtmlEntities(data.name || data.title || 'Collection')}”`)
+    } catch {
+      showToast('Could not start playback', true)
+    }
+  }, [player, showToast])
 
   useEffect(() => {
-    const handlePopState = (event) => {
-      const collection = event.state?.saavnCollection
-      if (collection) {
-        handleCardClick(collection.id, collection.type, { fromHistory: true })
-        return
-      }
-
-      const returnScrollY = Number(event.state?.saavnScrollY) || 0
+    const onPop = (e) => {
+      const col = e.state?.saavnCollection
+      if (col) return openCollection(col.id, col.type, { fromHistory: true })
       setActiveCollection(null)
       setTracks([])
       setIsLoading(false)
-      window.requestAnimationFrame(() => window.scrollTo(0, returnScrollY))
+      requestAnimationFrame(() => window.scrollTo(0, Number(e.state?.saavnScrollY) || 0))
     }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [openCollection])
 
-    window.addEventListener('popstate', handlePopState)
-    return () => window.removeEventListener('popstate', handlePopState)
-  }, [handleCardClick])
-
-  const handleHomeCardClick = useCallback((id, type, item) => {
-    if (type !== 'songs') {
-      handleCardClick(id, type)
-      return
+  const handleDownload = useCallback(async (track) => {
+    if (!track?.id || downloadingIds.has(track.id)) return
+    setDownloadingIds((p) => new Set(p).add(track.id))
+    showToast(`Downloading “${track.name}”...`)
+    try {
+      await downloadTrackWithMetadata(track, 'embed', () => {}, player.stateRef.current.quality)
+      showToast(`✓ Saved “${track.name}”`)
+    } catch (err) {
+      showToast(err.message || 'Download failed', true)
+    } finally {
+      setDownloadingIds((p) => { const n = new Set(p); n.delete(track.id); return n })
     }
+  }, [downloadingIds, player.stateRef, showToast])
 
-    const songs = homeShelves.find((shelf) => shelf.items.some((song) => song.id === id))?.items || []
-    const index = songs.findIndex((song) => song.id === id)
-    if (index >= 0) {
-      setQueue(songs)
-      playTrackAtIndex(index, songs)
-    } else if (item) {
-      setQueue([item])
-      playTrackAtIndex(0, [item])
-    }
-  }, [handleCardClick, homeShelves, playTrackAtIndex])
-
-  const handleTrackPlay = useCallback((track, index) => {
-    playTrackAtIndex(index)
-  }, [playTrackAtIndex])
-
-  const handleAlbumClick = useCallback((albumId) => {
-    handleCardClick(albumId, 'albums')
-  }, [handleCardClick])
-
-  const handleCollectionTrackDownload = useCallback((track) => {
-    return downloadTrackWithMetadata(track, 'none')
-  }, [])
-
-  const handleBackFromCollection = () => {
-    if (window.history.state?.saavnCollection?.id === activeCollection?.id) {
-      window.history.back()
-      return
-    }
-
-    setActiveCollection(null)
-    setTracks([])
-    if (cachedCards.length > 0) {
-      setCards(cachedCards)
-    } else {
-      fetchHomeShelves()
-    }
-  }
-
-  const handlePlayCollection = () => {
-    if (tracks.length > 0) {
-      setQueue(tracks)
-      playTrackAtIndex(0, tracks)
-      showToast(`Playing “${activeCollection?.name || 'Collection'}”`)
-    }
-  }
-
-  const handleShuffleCollection = () => {
-    if (tracks.length > 0) {
-      setShuffle(true)
-      setQueue(tracks)
-      const randomIdx = Math.floor(Math.random() * tracks.length)
-      playTrackAtIndex(randomIdx, tracks)
-      showToast(`Shuffling “${activeCollection?.name || 'Collection'}”`)
-    }
-  }
-
-  const handleDownloadCollection = async () => {
-    if (!tracks.length || isDownloadingCollection) return
-    setIsDownloadingCollection(true)
-    showToast(`Downloading ${tracks.length} tracks from “${activeCollection?.name || 'Album'}”...`)
-    let successCount = 0
-    let completedCount = 0
-    let nextIndex = 0
+  const handleDownloadAll = async () => {
+    if (!tracks.length || isDownloadingAll) return
+    setIsDownloadingAll(true)
+    let ok = 0
+    let done = 0
+    let idx = 0
     const worker = async () => {
-      while (nextIndex < tracks.length) {
-        const index = nextIndex++
-        const track = tracks[index]
-        setDownloadingTrackIds((prev) => new Set(prev).add(track.id))
+      while (idx < tracks.length) {
+        const track = tracks[idx++]
+        setDownloadingIds((p) => new Set(p).add(track.id))
         try {
-          await handleCollectionTrackDownload(track)
-          successCount++
-          completedCount++
-          showToast(`Downloaded (${completedCount}/${tracks.length}): “${track.name}”`)
-        } catch (err) {
-          completedCount++
-          showToast(`Skipped “${track.name}”: ${err.message}`, true)
-        } finally {
-          setDownloadingTrackIds((prev) => {
-            const next = new Set(prev)
-            next.delete(track.id)
-            return next
-          })
+          await downloadTrackWithMetadata(track, 'embed', () => {}, player.stateRef.current.quality)
+          ok++
+        } catch {}
+        finally {
+          done++
+          showToast(`Saved ${done}/${tracks.length} tracks`)
+          setDownloadingIds((p) => { const n = new Set(p); n.delete(track.id); return n })
         }
       }
     }
-
     try {
-      await Promise.all(Array.from({ length: Math.min(2, tracks.length) }, () => worker()))
-      showToast(`✓ Completed download: ${successCount}/${tracks.length} tracks`)
+      await Promise.all(Array.from({ length: Math.min(2, tracks.length) }, worker))
+      showToast(`✓ Finished ${ok}/${tracks.length} tracks`)
     } finally {
-      setIsDownloadingCollection(false)
+      setIsDownloadingAll(false)
     }
   }
 
-  // Initial load: Top genuine playlists
+  const handleHomeCard = useCallback((id, type, item) => {
+    if (type !== 'songs') return openCollection(id, type)
+    if (player.stateRef.current.currentTrack?.id === id) return player.togglePlayPause()
+
+    const pool = homeShelves
+      .find((s) => s.items.some((x) => x.id === id))
+      ?.items.filter((x) => (x.cardType || 'songs') === 'songs') || []
+    const idx = pool.findIndex((s) => s.id === id)
+    if (idx >= 0) player.playQueue(pool, idx)
+    else if (item) player.playQueue([item], 0)
+  }, [homeShelves, openCollection, player])
+
+  const handleClearSearch = () => {
+    abortRef.current?.abort()
+    setSearchInput('')
+    setSearchQuery('')
+    setOverview(null)
+    setActiveCollection(null)
+    setTotalResults(0)
+    setLoadError('')
+    syncUrl('', searchType)
+    fetchHome(false)
+  }
+
   useEffect(() => {
-    fetchHomeShelves()
+    if (initQ.trim()) runSearch(initQ, 0, false, initType)
+    else fetchHome(false)
   }, [])
 
-
-
-  // Setup Media Session Action Handlers
   useEffect(() => {
-    if (!('mediaSession' in navigator)) return
-
-    try {
-      navigator.mediaSession.setActionHandler('play', () => handleTogglePlayPause())
-      navigator.mediaSession.setActionHandler('pause', () => handleTogglePlayPause())
-      navigator.mediaSession.setActionHandler('previoustrack', () => handlePlayPrev())
-      navigator.mediaSession.setActionHandler('nexttrack', () => handlePlayNext())
-      navigator.mediaSession.setActionHandler('seekto', (details) => {
-        if (details.seekTime !== undefined) handleSeek(details.seekTime)
-      })
-    } catch {
-      // mediaSession action assignment fallback
-    }
-  }, [])
-
-  // Keyboard Shortcuts Listener (Standard intuitive shortcuts)
-  useEffect(() => {
-    const handleKeyDown = (e) => {
+    const onKey = (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
-
-      if (e.code === 'Space') {
-        e.preventDefault()
-        handleTogglePlayPause()
-      } else if (e.key === '/') {
-        e.preventDefault()
-        searchInputRef.current?.focus()
-      } else if (e.key === 'ArrowRight') {
-        const audio = audioRef.current
-        if (audio.duration) audio.currentTime = Math.min(audio.duration, audio.currentTime + 5)
-      } else if (e.key === 'ArrowLeft') {
-        const audio = audioRef.current
-        if (audio.duration) audio.currentTime = Math.max(0, audio.currentTime - 5)
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault()
-        handleVolumeChange(Math.min(1, stateRef.current.volume + 0.05))
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault()
-        handleVolumeChange(Math.max(0, stateRef.current.volume - 0.05))
-      } else if (e.key === 'm' || e.key === 'M') {
-        handleVolumeChange(stateRef.current.volume > 0 ? 0 : 0.8)
-      } else if (e.key === 'f' || e.key === 'F') {
-        if (currentTrack) setIsFullScreenOpen((prev) => !prev)
-      } else if (e.key === 's' || e.key === 'S') {
-        setShuffle((prev) => !prev)
-      } else if (e.key === 'r' || e.key === 'R') {
-        setRepeat((prev) => (prev === 'none' ? 'all' : prev === 'all' ? 'one' : 'none'))
-      } else if (e.key === 'Escape') {
-        setIsFullScreenOpen(false)
-      }
+      if (e.code === 'Space') { e.preventDefault(); player.togglePlayPause() }
+      else if (e.key === '/') { e.preventDefault(); searchInputRef.current?.focus() }
+      else if (e.key === 'ArrowRight') player.seek(player.audioRef.current.currentTime + 5)
+      else if (e.key === 'ArrowLeft') player.seek(player.audioRef.current.currentTime - 5)
+      else if (e.key === 'ArrowUp') { e.preventDefault(); player.changeVolume(player.stateRef.current.volume + 0.05) }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); player.changeVolume(player.stateRef.current.volume - 0.05) }
+      else if (e.key === 'm' || e.key === 'M') player.changeVolume(player.stateRef.current.volume > 0 ? 0 : 0.8)
+      else if ((e.key === 'f' || e.key === 'F') && player.stateRef.current.currentTrack) { setFsTab('artwork'); setIsFullScreen((v) => !v) }
+      else if ((e.key === 'l' || e.key === 'L') && player.stateRef.current.currentTrack && !isFullScreen) { setFsTab('lyrics'); setIsFullScreen(true) }
+      else if (e.key === 'q' || e.key === 'Q') setIsQueueOpen((v) => !v)
+      else if (e.key === 's' || e.key === 'S') player.toggleShuffle()
+      else if (e.key === 'r' || e.key === 'R') player.toggleRepeat()
+      else if (e.key === 'Escape') { setIsFullScreen(false); setIsQueueOpen(false) }
     }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isFullScreen, player])
 
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [currentTrack])
+  const isDiscover = !searchQuery.trim() && !activeCollection
+  const filteredHomeShelves = homeLang === 'All'
+    ? homeShelves
+    : homeShelves.filter((s) => s.language?.toLowerCase() === homeLang.toLowerCase() || s.key === 'latest-playlists' || s.key === 'trending-now')
+
+  const spotlight = homeShelves.find((s) => s.key === 'latest-playlists')?.items?.[0]
+    || homeShelves[0]?.items?.[0]
+    || null
+
+  const topResult = overview
+    ? (overview.artists?.[0] && overview.artists[0].name?.toLowerCase().includes(searchQuery.trim().toLowerCase())
+      ? { ...overview.artists[0], _kind: 'artists' }
+      : overview.songs?.[0]
+        ? { ...overview.songs[0], _kind: 'songs' }
+        : overview.albums?.[0]
+          ? { ...overview.albums[0], _kind: 'albums' }
+          : overview.playlists?.[0]
+            ? { ...overview.playlists[0], _kind: 'playlists' }
+            : null)
+    : null
+
+  const overviewEmpty = overview && !overview.songs.length && !overview.albums.length && !overview.artists.length && !overview.playlists.length
 
   return (
-    <div className="app-layout">
-      <aside className="sidebar" aria-label="Primary navigation">
-        <a className="sidebar-brand" href="/" aria-label="Saavn home">
-          <span className="sidebar-brand-mark"><Music2 size={18} /></span>
-          <span>saavn</span>
-        </a>
+    <div className="shell">
+      <Header
+        searchInputValue={searchInput}
+        onSearchChange={setSearchInput}
+        onSearchSubmit={() => {
+          const q = searchInput.trim()
+          setSearchQuery(q)
+          runSearch(q, 0, false, searchType)
+        }}
+        onSearchClear={handleClearSearch}
+        isSearching={isSearching}
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        searchInputRef={searchInputRef}
+      />
 
-        <nav className="sidebar-nav">
-          <button
-            type="button"
-            className={`sidebar-link ${activeNav === 'discover' ? 'active' : ''}`}
-            onClick={handleSearchClear}
-            aria-current={activeNav === 'discover' ? 'page' : undefined}
-          >
-            <Compass size={18} />
-            <span>Discover</span>
-          </button>
-          <div className="sidebar-divider" />
-          {[
-            { id: 'songs', label: 'Songs', Icon: Music2 },
-            { id: 'albums', label: 'Albums', Icon: Disc3 },
-            { id: 'artists', label: 'Artists', Icon: Mic2 },
-            { id: 'playlists', label: 'Playlists', Icon: ListMusic }
-          ].map(({ id, label, Icon }) => (
+      <main className={`container ${player.currentTrack ? 'with-player' : ''}`}>
+        {/* Home Spotlight & Language Bar */}
+        {isDiscover && !isLoading && spotlight && (
+          <section className="spotlight">
+            <img
+              src={(Array.isArray(spotlight.image) && spotlight.image.at(-1)?.url) || spotlight.image || FALLBACK_COVER}
+              alt=""
+              className="spotlight-bg"
+              aria-hidden="true"
+            />
             <button
-              key={id}
               type="button"
-              className={`sidebar-link ${activeNav === id ? 'active' : ''}`}
-              onClick={() => handleBrowseCategory(id)}
-              aria-current={activeNav === id ? 'page' : undefined}
+              className="spotlight-refresh"
+              onClick={() => fetchHome(true)}
+              disabled={isRefreshingHome}
+              title="Refresh latest playlists"
+              aria-label="Refresh latest playlists"
             >
-              <Icon size={18} />
-              <span>{label}</span>
+              <RefreshCw size={15} className={isRefreshingHome ? 'spin' : ''} />
             </button>
-          ))}
-        </nav>
+            <div className="spotlight-inner">
+              <img
+                src={(Array.isArray(spotlight.image) && spotlight.image.at(-1)?.url) || spotlight.image || FALLBACK_COVER}
+                alt={spotlight.name || spotlight.title}
+                className="spotlight-art"
+              />
+              <div className="spotlight-meta">
+                <span className="spotlight-tag">Featured Playlist</span>
+                <h1>{decodeHtmlEntities(spotlight.name || spotlight.title)}</h1>
+                <p>{decodeHtmlEntities(spotlight.subtitle || 'Latest curated hits ready to stream and download')}</p>
+                <div className="spotlight-actions">
+                  <button
+                    type="button"
+                    className="btn-collection-play"
+                    onClick={() => {
+                      const t = spotlight.cardType || 'playlists'
+                      if (t === 'songs') handleHomeCard(spotlight.id, t, spotlight)
+                      else playCollectionQuick(spotlight.id, t)
+                    }}
+                  >
+                    <Play size={16} fill="currentColor" />
+                    <span>Play Now</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-collection-action"
+                    onClick={() => handleHomeCard(spotlight.id, spotlight.cardType || 'playlists', spotlight)}
+                  >
+                    <span>Explore</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
 
-        <button
-          type="button"
-          className="sidebar-appearance"
-          onClick={handleToggleTheme}
-          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-        >
-          {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
-          <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
-        </button>
-      </aside>
+        {isDiscover && homeShelves.length > 0 && (
+          <div className="quick-pills" role="tablist" aria-label="Filter home by language">
+            {HOME_LANGS.map((lang) => (
+              <button
+                key={lang}
+                type="button"
+                role="tab"
+                aria-selected={homeLang === lang}
+                className={`quick-pill ${homeLang === lang ? 'active' : ''}`}
+                onClick={() => setHomeLang(lang)}
+              >
+                {lang}
+              </button>
+            ))}
+          </div>
+        )}
 
-      <main className={`main-content ${currentTrack ? 'has-player' : ''}`}>
-        <Header
-          searchInputValue={searchInputValue}
-          onSearchChange={handleSearchChange}
-          onSearchSubmit={handleSearchSubmit}
-          onSearchClear={handleSearchClear}
-          searchType={searchType}
-          onSearchTypeChange={handleSearchTypeChange}
-          isHome={!searchQuery.trim() && !activeCollection}
-          theme={theme}
-          onToggleTheme={handleToggleTheme}
-          searchInputRef={searchInputRef}
-        />
+        {/* Search Category Bar (Spotify-style) */}
+        {Boolean(searchQuery.trim()) && !activeCollection && (
+          <nav className="cat-tabs search-cat-bar" role="tablist" aria-label="Search filter">
+            {SEARCH_CATEGORIES.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                role="tab"
+                aria-selected={searchType === c.id}
+                className={`cat-tab ${searchType === c.id ? 'active' : ''}`}
+                onClick={() => {
+                  setSearchType(c.id)
+                  runSearch(searchQuery, 0, false, c.id)
+                }}
+              >
+                {c.label}
+              </button>
+            ))}
+          </nav>
+        )}
 
-        {/* Collection Hero if viewing an album or playlist */}
         {activeCollection && (
           <CollectionHero
             collection={activeCollection}
-            onBack={handleBackFromCollection}
-            onPlayAll={handlePlayCollection}
-            onShuffleAll={handleShuffleCollection}
-            onDownloadAll={handleDownloadCollection}
-            isDownloadingAll={isDownloadingCollection}
+            onBack={() => {
+              if (window.history.state?.saavnCollection?.id === activeCollection.id) return window.history.back()
+              setActiveCollection(null)
+              setTracks([])
+              if (cachedCards.length) setCards(cachedCards)
+              else if (searchQuery.trim()) runSearch(searchQuery, 0, false, searchType)
+              else fetchHome(false)
+            }}
+            onPlayAll={() => tracks.length && player.playQueue(tracks, 0)}
+            onShuffleAll={() => {
+              if (!tracks.length) return
+              if (!player.shuffle) player.toggleShuffle()
+              player.playQueue(tracks, Math.floor(Math.random() * tracks.length))
+            }}
+            onDownloadAll={handleDownloadAll}
+            isDownloadingAll={isDownloadingAll}
           />
         )}
 
-        {searchQuery.trim() && !activeCollection && (
-          <div className="results-heading">
-            <div>
-              <h2>“{searchQuery.trim()}”</h2>
+        {/* Spotify-style Unified "All" Search Overview */}
+        {!isLoading && !activeCollection && searchQuery.trim() && searchType === 'all' && overview && !overviewEmpty && (
+          <div className="search-overview">
+            <div className="overview-top">
+              {topResult && (
+                <section className="top-result-sec">
+                  <h2>Top result</h2>
+                  <div
+                    className="top-result-card"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => {
+                      if (topResult._kind === 'songs') player.playQueue(overview.songs, 0)
+                      else openCollection(topResult.id, topResult._kind)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        if (topResult._kind === 'songs') player.playQueue(overview.songs, 0)
+                        else openCollection(topResult.id, topResult._kind)
+                      }
+                    }}
+                  >
+                    <img
+                      src={(Array.isArray(topResult.image) && topResult.image.at(-1)?.url) || topResult.image || FALLBACK_COVER}
+                      alt={topResult.name}
+                      className={`top-result-img ${topResult._kind === 'artists' ? 'round' : ''}`}
+                    />
+                    <div className="top-result-title">{decodeHtmlEntities(topResult.name || topResult.title)}</div>
+                    <div className="top-result-sub">
+                      <span>{decodeHtmlEntities(topResult.artist || topResult.subtitle || '')}</span>
+                      <span className="top-result-badge">{topResult._kind.slice(0, -1)}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="top-result-fab"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        if (topResult._kind === 'songs') player.playQueue(overview.songs, 0)
+                        else if (topResult._kind === 'artists') openCollection(topResult.id, 'artists')
+                        else playCollectionQuick(topResult.id, topResult._kind)
+                      }}
+                      aria-label="Play top result"
+                    >
+                      {topResult._kind === 'artists' ? <ArrowUpRight size={18} /> : <Play size={18} fill="currentColor" />}
+                    </button>
+                  </div>
+                </section>
+              )}
+
+              {overview.songs.length > 0 && (
+                <section className="top-songs-sec">
+                  <div className="sec-head">
+                    <h2>Songs</h2>
+                    <button type="button" className="see-all-btn" onClick={() => { setSearchType('songs'); runSearch(searchQuery, 0, false, 'songs') }}>
+                      See all
+                    </button>
+                  </div>
+                  <div className="track-list compact">
+                    {overview.songs.slice(0, 5).map((track, idx) => (
+                      <TrackRow
+                        key={track.id}
+                        track={track}
+                        index={idx}
+                        isCurrent={player.currentTrack?.id === track.id}
+                        isPlaying={player.isPlaying}
+                        isBuffering={player.isBuffering}
+                        onPlay={(t, i) => (player.stateRef.current.currentTrack?.id === t.id ? player.togglePlayPause() : player.playQueue(overview.songs, i))}
+                        onAddToQueue={player.addToQueue}
+                        onDownload={handleDownload}
+                        onAlbumClick={(id) => openCollection(id, 'albums')}
+                        isDownloading={downloadingIds.has(track.id)}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
             </div>
-            {!isLoading && totalResults > 0 && (
-              <span className="results-count">{totalResults.toLocaleString()} found</span>
+
+            {overview.albums.length > 0 && (
+              <section className="overview-shelf">
+                <div className="sec-head">
+                  <h2>Albums</h2>
+                  <button type="button" className="see-all-btn" onClick={() => { setSearchType('albums'); runSearch(searchQuery, 0, false, 'albums') }}>See all</button>
+                </div>
+                <div className="home-shelf-rail">
+                  {overview.albums.map((item) => <MusicCard key={item.id} item={item} type="albums" onClick={openCollection} onQuickPlay={playCollectionQuick} />)}
+                </div>
+              </section>
+            )}
+
+            {overview.artists.length > 0 && (
+              <section className="overview-shelf">
+                <div className="sec-head">
+                  <h2>Artists</h2>
+                  <button type="button" className="see-all-btn" onClick={() => { setSearchType('artists'); runSearch(searchQuery, 0, false, 'artists') }}>See all</button>
+                </div>
+                <div className="home-shelf-rail">
+                  {overview.artists.map((item) => <MusicCard key={item.id} item={item} type="artists" onClick={openCollection} />)}
+                </div>
+              </section>
+            )}
+
+            {overview.playlists.length > 0 && (
+              <section className="overview-shelf">
+                <div className="sec-head">
+                  <h2>Playlists</h2>
+                  <button type="button" className="see-all-btn" onClick={() => { setSearchType('playlists'); runSearch(searchQuery, 0, false, 'playlists') }}>See all</button>
+                </div>
+                <div className="home-shelf-rail">
+                  {overview.playlists.map((item) => <MusicCard key={item.id} item={item} type="playlists" onClick={openCollection} onQuickPlay={playCollectionQuick} />)}
+                </div>
+              </section>
             )}
           </div>
         )}
 
-        {/* Tracks Table (Rendered for songs search OR when viewing an active collection) */}
-        {tracks.length > 0 && (activeCollection || searchQuery.trim()) && (
-          <div className="track-table">
+        {searchQuery.trim() && !activeCollection && searchType !== 'all' && (
+          <div className="results-head">
+            <h2>“{searchQuery.trim()}”</h2>
+            {!isLoading && totalResults > 0 && <span>{totalResults.toLocaleString()} results</span>}
+          </div>
+        )}
+
+        {tracks.length > 0 && (activeCollection || (searchQuery.trim() && searchType === 'songs')) && (
+          <div className="track-list">
             {tracks.map((track, idx) => (
               <TrackRow
                 key={`${track.id}-${idx}`}
                 track={track}
                 index={idx}
-                isCurrent={currentTrack?.id === track.id}
-                isPlaying={isPlaying}
-                onPlay={handleTrackPlay}
-                onDownload={handleDirectDownload}
-                onAlbumClick={handleAlbumClick}
-                isDownloading={downloadingTrackIds.has(track.id)}
+                isCurrent={player.currentTrack?.id === track.id}
+                isPlaying={player.isPlaying}
+                isBuffering={player.isBuffering}
+                hideAlbum={Boolean(activeCollection)}
+                onPlay={(t, i) => {
+                  if (player.stateRef.current.currentTrack?.id === t.id) player.togglePlayPause()
+                  else player.playQueue(tracks, i)
+                }}
+                onAddToQueue={player.addToQueue}
+                onDownload={handleDownload}
+                onAlbumClick={(id) => openCollection(id, 'albums')}
+                isDownloading={downloadingIds.has(track.id)}
               />
             ))}
           </div>
         )}
 
-        {!searchQuery.trim() && !activeCollection && homeShelves.map((shelf) => (
-          <HomeShelf key={`${shelf.id}-${shelf.language}`} shelf={shelf} onCardClick={handleHomeCardClick} />
+        {isDiscover && filteredHomeShelves.map((shelf) => (
+          <HomeShelf
+            key={shelf.key || shelf.title}
+            shelf={shelf}
+            onCardClick={handleHomeCard}
+            onQuickPlay={playCollectionQuick}
+            onQuickDownload={handleDownload}
+            currentTrackId={player.currentTrack?.id}
+            isPlaying={player.isPlaying}
+            downloadingTrackIds={downloadingIds}
+          />
         ))}
 
-        {cards.length > 0 && !activeCollection && searchQuery.trim() && searchType !== 'songs' && (
-          <div className="card-grid search-results-grid">
+        {cards.length > 0 && !activeCollection && searchQuery.trim() && searchType !== 'songs' && searchType !== 'all' && (
+          <div className="card-grid">
             {cards.map((item) => (
-              <MusicCard
-                key={item.id}
-                item={item}
-                type={searchQuery.trim() ? searchType : 'playlists'}
-                onClick={handleCardClick}
-              />
+              <MusicCard key={item.id} item={item} type={searchType} onClick={openCollection} onQuickPlay={playCollectionQuick} />
             ))}
           </div>
         )}
 
-        {/* Infinite Scroll trigger & loading spinner on scroll */}
-        {hasMore && !activeCollection && searchQuery.trim() && (
-          <div ref={sentinelRef} className="infinite-scroll-sentinel">
-            <div className="infinite-scroll-loader">
-              <Loader2 size={18} className="spin-loader" />
-              <span>Loading more {searchQuery.trim() ? searchType : 'playlists'}...</span>
-            </div>
+        {hasMore && !activeCollection && searchQuery.trim() && searchType !== 'all' && (
+          <div ref={sentinelRef} className="load-more">
+            <Loader2 size={16} className="spin" />
+            <span>Loading more {searchType}...</span>
           </div>
         )}
 
-        {/* Shimmer Skeleton Loading */}
-        {isLoading && tracks.length === 0 && cards.length === 0 && homeShelves.length === 0 && (
-          <div className={`skeleton-container ${searchQuery.trim() ? '' : 'home-shelf-skeletons'}`}>
-            {searchQuery.trim() && searchType === 'songs' ? (
-              <div className="track-table">
-                {[...Array(8)].map((_, i) => (
-                  <div key={i} className="skeleton-row">
-                    <div className="skeleton-block skeleton-idx"></div>
-                    <div className="skeleton-block skeleton-thumb"></div>
-                    <div className="skeleton-col">
-                      <div className="skeleton-block skeleton-title"></div>
-                      <div className="skeleton-block skeleton-sub"></div>
-                    </div>
-                    <div className="skeleton-block skeleton-album"></div>
-                    <div className="skeleton-block skeleton-time"></div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              searchQuery.trim() ? (
-                <div className="card-grid">
-                  {[...Array(8)].map((_, i) => (
-                    <div key={i} className="skeleton-card">
-                      <div className="skeleton-block skeleton-card-cover"></div>
-                      <div className="skeleton-block skeleton-card-title"></div>
-                      <div className="skeleton-block skeleton-card-desc"></div>
+        {isLoading && tracks.length === 0 && cards.length === 0 && (isDiscover ? homeShelves.length === 0 : !overview) && (
+          <div className="skeletons">
+            {[1, 2, 3].map((row) => (
+              <section key={row} className="sk-shelf">
+                <div className="sk sk-title" />
+                <div className="sk-rail">
+                  {[1, 2, 3, 4, 5, 6].map((c) => (
+                    <div key={c} className="sk-card">
+                      <div className="sk sk-box" />
+                      <div className="sk sk-line" />
                     </div>
                   ))}
                 </div>
-              ) : (
-                ['songs', 'albums', 'artists'].map((shelf) => (
-                  <section className="home-shelf-skeleton" key={shelf}>
-                    <div className="skeleton-block shelf-title-skeleton" />
-                    <div className="home-shelf-rail">
-                      {[...Array(6)].map((_, i) => (
-                        <div className="shelf-card-skeleton" key={i}>
-                          <div className="skeleton-block skeleton-card-cover" />
-                          <div className="skeleton-block skeleton-card-title" />
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                ))
-              )
-            )}
+              </section>
+            ))}
           </div>
         )}
 
-        {/* Empty state */}
-        {!isLoading && tracks.length === 0 && cards.length === 0 && homeShelves.length === 0 && !activeCollection && (
-          <div className="empty-box">
-            <h3>{searchQuery.trim() ? 'No matches this time' : 'Nothing here yet'}</h3>
-            {searchQuery.trim() && (
-              <p>{`Try another ${searchType === 'artists' ? 'artist' : searchType.slice(0, -1)} name or a shorter search.`}</p>
-            )}
+        {!isLoading && !activeCollection && (
+          (isDiscover && homeShelves.length === 0) ||
+          (searchQuery.trim() && searchType === 'all' && overviewEmpty) ||
+          (searchQuery.trim() && searchType !== 'all' && tracks.length === 0 && cards.length === 0)
+        ) && (
+          <div className="empty-state">
+            <h3>{loadError ? 'Could not load content' : searchQuery.trim() ? 'No matches found' : 'Nothing here yet'}</h3>
+            <p>{loadError || 'Try another search term or refresh the feed.'}</p>
+            <button
+              type="button"
+              className="retry-btn"
+              onClick={() => (searchQuery.trim() ? runSearch(searchQuery, 0, false, searchType) : fetchHome(true))}
+            >
+              <RefreshCw size={14} />
+              <span>Retry</span>
+            </button>
           </div>
         )}
-
-        {/* Content bottom spacer to ensure elements are never hidden behind fixed player bar */}
-        {currentTrack && <div className="content-bottom-spacer" aria-hidden="true" />}
       </main>
 
-      {/* Fixed Bottom Player: Only shown when user has selected & is listening/paused */}
-      {currentTrack && (
+      {player.currentTrack && (
         <Player
-          currentTrack={currentTrack}
-          isPlaying={isPlaying}
-          shuffle={shuffle}
-          repeat={repeat}
-          volume={volume}
-          currentTime={currentTime}
-          duration={duration}
-          onTogglePlayPause={handleTogglePlayPause}
-          onPlayPrev={handlePlayPrev}
-          onPlayNext={handlePlayNext}
-          onToggleShuffle={() => {
-            setShuffle((prev) => !prev)
-            showToast(!shuffle ? 'Shuffle enabled' : 'Shuffle disabled')
+          audioRef={player.audioRef}
+          currentTrack={player.currentTrack}
+          isPlaying={player.isPlaying}
+          isBuffering={player.isBuffering}
+          shuffle={player.shuffle}
+          repeat={player.repeat}
+          volume={player.volume}
+          quality={player.quality}
+          queueCount={player.queue.length}
+          onTogglePlayPause={player.togglePlayPause}
+          onPlayPrev={player.playPrev}
+          onPlayNext={player.playNext}
+          onToggleShuffle={player.toggleShuffle}
+          onToggleRepeat={player.toggleRepeat}
+          onSeek={player.seek}
+          onVolumeChange={player.changeVolume}
+          onCycleQuality={player.cycleQuality}
+          onDownload={handleDownload}
+          onOpenFullScreen={() => { setFsTab('artwork'); setIsFullScreen(true) }}
+          onOpenLyrics={() => { setFsTab('lyrics'); setIsFullScreen(true) }}
+          onToggleQueue={() => setIsQueueOpen((v) => !v)}
+          onGoToAlbum={(album) => {
+            if (album?.id) openCollection(album.id, 'albums')
+            else if (album?.name && album.name !== 'Single') {
+              setSearchType('albums')
+              setSearchInput(album.name)
+              setSearchQuery(album.name)
+              runSearch(album.name, 0, false, 'albums')
+            }
           }}
-          onToggleRepeat={() => {
-            const next = repeat === 'none' ? 'all' : repeat === 'all' ? 'one' : 'none'
-            setRepeat(next)
-            showToast(next === 'one' ? 'Repeat one' : next === 'all' ? 'Repeat all' : 'Repeat off')
-          }}
-          onSeek={handleSeek}
-          onVolumeChange={handleVolumeChange}
-          onDownload={handleDirectDownload}
-          onOpenFullScreen={() => setIsFullScreenOpen(true)}
-          onGoToAlbum={handleGoToAlbum}
-          isDownloading={downloadingTrackIds.has(currentTrack?.id)}
+          isDownloading={downloadingIds.has(player.currentTrack?.id)}
         />
       )}
 
-      {/* Full Screen Player Mode */}
       <FullScreenPlayer
-        isOpen={isFullScreenOpen}
-        onClose={() => setIsFullScreenOpen(false)}
-        currentTrack={currentTrack}
-        isPlaying={isPlaying}
-        shuffle={shuffle}
-        repeat={repeat}
-        volume={volume}
-        currentTime={currentTime}
-        duration={duration}
-        onTogglePlayPause={handleTogglePlayPause}
-        onPlayPrev={handlePlayPrev}
-        onPlayNext={handlePlayNext}
-        onToggleShuffle={() => {
-          setShuffle((prev) => !prev)
-          showToast(!shuffle ? 'Shuffle enabled' : 'Shuffle disabled')
-        }}
-        onToggleRepeat={() => {
-          const next = repeat === 'none' ? 'all' : repeat === 'all' ? 'one' : 'none'
-          setRepeat(next)
-          showToast(next === 'one' ? 'Repeat one' : next === 'all' ? 'Repeat all' : 'Repeat off')
-        }}
-        onSeek={handleSeek}
-        onVolumeChange={handleVolumeChange}
-        onDownload={handleDirectDownload}
-        onGoToAlbum={handleGoToAlbum}
-        isDownloading={downloadingTrackIds.has(currentTrack?.id)}
+        isOpen={isFullScreen}
+        onClose={() => setIsFullScreen(false)}
+        audioRef={player.audioRef}
+        currentTrack={player.currentTrack}
+        isPlaying={player.isPlaying}
+        isBuffering={player.isBuffering}
+        shuffle={player.shuffle}
+        repeat={player.repeat}
+        volume={player.volume}
+        quality={player.quality}
+        initialTab={fsTab}
+        onTogglePlayPause={player.togglePlayPause}
+        onPlayPrev={player.playPrev}
+        onPlayNext={player.playNext}
+        onToggleShuffle={player.toggleShuffle}
+        onToggleRepeat={player.toggleRepeat}
+        onSeek={player.seek}
+        onVolumeChange={player.changeVolume}
+        onQualityChange={player.changeQuality}
+        onDownload={handleDownload}
+        onOpenQueue={() => setIsQueueOpen(true)}
+        onGoToAlbum={(album) => album?.id && openCollection(album.id, 'albums')}
+        isDownloading={downloadingIds.has(player.currentTrack?.id)}
       />
 
-      {/* Toast Feedback */}
-      <Toast
-        message={toast.message}
-        isError={toast.isError}
-        isVisible={toast.isVisible}
+      <QueueDrawer
+        isOpen={isQueueOpen}
+        onClose={() => setIsQueueOpen(false)}
+        queue={player.queue}
+        currentIndex={player.currentIndex}
+        isPlaying={player.isPlaying}
+        onSelectTrack={(idx) => (idx === player.currentIndex ? player.togglePlayPause() : player.playAtIndex(idx))}
+        onRemoveTrack={player.removeFromQueue}
+        onClearUpcoming={player.clearUpcoming}
       />
+
+      <Toast message={toast.message} isError={toast.isError} isVisible={toast.isVisible} />
     </div>
   )
 }

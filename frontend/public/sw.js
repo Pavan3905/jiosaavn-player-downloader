@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jiosaavn-pwa-v1';
+const CACHE_NAME = 'jiosaavn-pwa-v2';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -41,6 +41,7 @@ self.addEventListener('fetch', (event) => {
   // Bypass service worker for audio streams, downloads, or Range requests
   if (
     event.request.headers.has('range') ||
+    url.pathname.startsWith('/api/stream') ||
     url.pathname.startsWith('/api/download') ||
     url.hostname.includes('saavncdn.com')
   ) {

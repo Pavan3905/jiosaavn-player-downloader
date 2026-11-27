@@ -1,30 +1,40 @@
 import React, { memo } from 'react'
-import { Play, Pause, Download, Loader2 } from 'lucide-react'
+import { Play, Pause, Download, Loader2, ListPlus } from 'lucide-react'
 import { formatDuration } from '../utils/helpers.js'
+
+const FALLBACK_COVER = 'https://www.jiosaavn.com/_i/3.0/artist-default-music.png'
 
 export const TrackRow = memo(function TrackRow({
   track,
   index,
   isCurrent,
   isPlaying,
+  isBuffering = false,
+  hideAlbum = false,
   onPlay,
+  onAddToQueue,
   onDownload,
   onAlbumClick,
   isDownloading
 }) {
+  const albumClickable = Boolean(track.album?.id)
+
   return (
-    <div className={`track-row ${isCurrent ? 'playing' : ''}`}>
+    <div className={`track-row ${isCurrent ? 'playing' : ''} ${hideAlbum ? 'no-album' : ''}`}>
       <div className="track-idx">
-        {isCurrent && isPlaying ? (
-          <div className="now-playing-wave" title="Currently Playing">
-            <span className="wave-bar bar-1"></span>
-            <span className="wave-bar bar-2"></span>
-            <span className="wave-bar bar-3"></span>
+        {isCurrent && isBuffering ? (
+          <Loader2 size={14} className="spin" />
+        ) : isCurrent && isPlaying ? (
+          <div className="now-playing-wave" title="Playing">
+            <span className="wave-bar bar-1" />
+            <span className="wave-bar bar-2" />
+            <span className="wave-bar bar-3" />
           </div>
         ) : (
           <span>{index + 1}</span>
         )}
         <button
+          type="button"
           className="play-trigger"
           onClick={() => onPlay(track, index)}
           title={isCurrent && isPlaying ? 'Pause' : 'Play'}
@@ -37,42 +47,62 @@ export const TrackRow = memo(function TrackRow({
       <div className="track-main" onClick={() => onPlay(track, index)}>
         <img
           className="track-thumb"
-          src={track.image || 'https://www.jiosaavn.com/_i/3.0/artist-default-music.png'}
+          src={track.image || FALLBACK_COVER}
           alt={`${track.name} artwork`}
           loading="lazy"
           decoding="async"
         />
         <div className="track-info">
-          <div className="track-title">{track.name}</div>
+          <div className="track-title">
+            <span>{track.name}</span>
+            {track.explicitContent && <span className="explicit-tag" title="Explicit">E</span>}
+          </div>
           <div className="track-subtitle">
             <span>{track.artist}</span>
-            <span className="mobile-dur-tag"> • {formatDuration(track.duration)}</span>
+            <span className="mobile-dur-tag"> · {formatDuration(track.duration)}</span>
           </div>
         </div>
       </div>
 
-      <div
-        className="track-album"
-        title="View Album"
-        onClick={() => track.album?.id && onAlbumClick(track.album.id)}
-      >
-        {track.album?.name || 'Single'}
-      </div>
+      {!hideAlbum && (
+        <div
+          className={`track-album ${albumClickable ? 'clickable' : ''}`}
+          title={albumClickable ? `View ${track.album?.name || 'Album'}` : ''}
+          onClick={() => albumClickable && onAlbumClick(track.album.id)}
+        >
+          {track.album?.name || 'Single'}
+        </div>
+      )}
 
       <div className="track-duration">{formatDuration(track.duration)}</div>
 
       <div className="track-actions">
+        {onAddToQueue && (
+          <button
+            type="button"
+            className="row-action-btn row-queue-btn"
+            onClick={(e) => {
+              e.stopPropagation()
+              onAddToQueue(track)
+            }}
+            title="Add to queue"
+            aria-label={`Add ${track.name} to queue`}
+          >
+            <ListPlus size={15} />
+          </button>
+        )}
         <button
+          type="button"
           className="row-action-btn"
           onClick={(e) => {
             e.stopPropagation()
             onDownload(track)
           }}
           disabled={isDownloading}
-          title={isDownloading ? 'Downloading...' : 'Download Song'}
+          title={isDownloading ? 'Downloading...' : 'Download M4A'}
           aria-label={`Download ${track.name}`}
         >
-          {isDownloading ? <Loader2 size={15} className="spin-loader" /> : <Download size={15} />}
+          {isDownloading ? <Loader2 size={15} className="spin" /> : <Download size={15} />}
         </button>
       </div>
     </div>

@@ -1,87 +1,67 @@
 import React from 'react'
-import { Music2, Search, Sun, Moon, X } from 'lucide-react'
+import { Music2, Search, Sun, Moon, X, Loader2 } from 'lucide-react'
 
 export function Header({
   searchInputValue,
   onSearchChange,
   onSearchSubmit,
   onSearchClear,
-  searchType,
-  onSearchTypeChange,
-  isHome,
+  isSearching = false,
   theme,
   onToggleTheme,
   searchInputRef
 }) {
-  const searchTypes = [
-    { id: 'songs', label: 'Songs' },
-    { id: 'albums', label: 'Albums' },
-    { id: 'artists', label: 'Artists' },
-    { id: 'playlists', label: 'Playlists' }
-  ]
-
   return (
-    <header className="top-header">
-      <div className="header-brand-row">
-        <a className="brand-lockup" href="/" aria-label="Saavn home">
-          <span className="brand-mark"><Music2 size={19} /></span>
-          <span className="brand-name">saavn</span>
-        </a>
-        <div className="top-controls">
-          <button
-            className="btn-pill"
-            onClick={onToggleTheme}
-            title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          >
-            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-            <span className="btn-label">{theme === 'dark' ? 'Light' : 'Dark'}</span>
-          </button>
-        </div>
-      </div>
+    <header className="topbar">
+      <div className="topbar-inner">
+        <button type="button" className="brand" onClick={onSearchClear} aria-label="Saavn home">
+          <span className="brand-dot"><Music2 size={16} /></span>
+          <span className="brand-text">saavn</span>
+        </button>
 
-      <div className={`search-hero ${isHome ? 'home-search-hero' : 'compact-search-hero'}`}>
-        <form className="search-box" onSubmit={(event) => {
-          event.preventDefault()
-          onSearchSubmit()
-        }}>
-          <Search className="search-icon" size={19} />
+        <form
+          className="search-field"
+          onSubmit={(e) => {
+            e.preventDefault()
+            onSearchSubmit()
+          }}
+        >
+          {isSearching ? (
+            <Loader2 size={16} className="search-ico spin" />
+          ) : (
+            <Search size={16} className="search-ico" />
+          )}
           <input
             ref={searchInputRef}
             type="search"
             className="search-input"
-            placeholder={`Search ${searchType}...`}
-            aria-label={`Search ${searchType}`}
+            placeholder="Search songs, albums, artists, playlists..."
+            aria-label="Search songs, albums, artists, or playlists"
             value={searchInputValue}
             onChange={(e) => onSearchChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') searchInputRef.current?.blur()
+            }}
             autoComplete="off"
           />
-          {searchInputValue && (
-            <button type="button" className="search-clear" onClick={onSearchClear} title="Clear" aria-label="Clear search input">
-              <X size={16} />
+          {searchInputValue ? (
+            <button type="button" className="icon-btn-sm" onClick={onSearchClear} aria-label="Clear search">
+              <X size={15} />
             </button>
+          ) : (
+            <kbd className="kbd-hint">/</kbd>
           )}
-          <span className="search-shortcut-badge">/</span>
-          <button className="search-submit" type="submit">
-            <Search size={16} />
-            <span>Search</span>
-          </button>
         </form>
 
-        <div className="search-categories" role="tablist" aria-label="Search category">
-          {searchTypes.map((type) => (
-            <button
-              key={type.id}
-              type="button"
-              role="tab"
-              aria-selected={searchType === type.id}
-              className={`search-category ${searchType === type.id ? 'active' : ''}`}
-              onClick={() => onSearchTypeChange(type.id)}
-            >
-              {type.label}
-            </button>
-          ))}
-        </div>
+        <button
+          type="button"
+          className="theme-btn"
+          onClick={onToggleTheme}
+          title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+        >
+          {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+        </button>
       </div>
     </header>
   )

@@ -11,7 +11,7 @@ export class GetSongByIdUseCase {
                 pids: songIds
             }
         });
-        if (!data.songs?.length)
+        if (!data?.songs?.length)
             throw new HTTPException(404, { message: 'song not found' });
         const songs = data.songs.map((song) => createSongPayload(song));
         return songs;

@@ -249,25 +249,44 @@ export async function resolveTrackDetails(track) {
   }
 }
 
-export async function downloadTrackWithMetadata(track, lyricsMode = 'embed', onProgress = () => {}) {
+export async function downloadTrackWithMetadata(track, lyricsMode = 'embed', onProgress = () => {}, quality = '320kbps') {
   onProgress('Loading song details...')
   await resolveTrackDetails(track)
 
-  const audioUrl = getAudioUrlFromTrack(track, '320kbps')
+  const audioUrl = getAudioUrlFromTrack(track, quality)
   if (!audioUrl) throw new Error('No audio URL found for download')
 
-  onProgress('Downloading audio stream...')
-  const audioRes = await fetch(apiUrl('/api/download?url=' + encodeURIComponent(audioUrl) + '&filename=track.m4a'))
-  if (!audioRes.ok) throw new Error('Unable to download audio stream (' + audioRes.status + ').')
-  const audioBytes = new Uint8Array(await audioRes.arrayBuffer())
-  if (audioBytes.length < 12) throw new Error('Incomplete audio file received.')
-
-  onProgress('Fetching high-resolution cover art...')
   const imgUrl = track.coverImage || track.image
   if (!imgUrl) throw new Error('Cover art is not available for this song.')
-  const imgRes = await fetch(apiUrl('/api/download?url=' + encodeURIComponent(imgUrl) + '&filename=cover'))
+
+  onProgress('Downloading audio, artwork & lyrics...')
+
+  const shouldFetchLyrics = lyricsMode !== 'none' && track.hasLyrics !== false
+  const [audioRes, imgRes, lyricsContent] = await Promise.all([
+    fetch(apiUrl('/api/download?url=' + encodeURIComponent(audioUrl) + '&filename=track.m4a')),
+    fetch(apiUrl('/api/download?url=' + encodeURIComponent(imgUrl) + '&filename=cover')),
+    shouldFetchLyrics
+      ? fetch(apiUrl('/api/songs/' + encodeURIComponent(track.id) + '/lyrics'))
+          .then(async (lyrRes) => {
+            if (!lyrRes.ok) return ''
+            const lyrJson = await lyrRes.json()
+            return cleanLyrics((lyrJson.data && (lyrJson.data.lyrics || lyrJson.data.lyrics_text)) || '')
+          })
+          .catch(() => '')
+      : Promise.resolve('')
+  ])
+
+  if (!audioRes.ok) throw new Error('Unable to download audio stream (' + audioRes.status + ').')
   if (!imgRes.ok) throw new Error('Unable to download cover art (' + imgRes.status + ').')
-  const imgBytes = new Uint8Array(await imgRes.arrayBuffer())
+
+  const [audioBuffer, imgBuffer] = await Promise.all([
+    audioRes.arrayBuffer(),
+    imgRes.arrayBuffer()
+  ])
+
+  const audioBytes = new Uint8Array(audioBuffer)
+  if (audioBytes.length < 12) throw new Error('Incomplete audio file received.')
+  const imgBytes = new Uint8Array(imgBuffer)
 
   const isPng = imgBytes.length >= 8 &&
     imgBytes[0] === 0x89 && imgBytes[1] === 0x50 &&
@@ -279,22 +298,7 @@ export async function downloadTrackWithMetadata(track, lyricsMode = 'embed', onP
 
   if (!isPng && !isJpeg) throw new Error('The cover image is not a supported JPEG or PNG file.')
   const coverType = isPng ? 14 : 13
-
-  let lyricsContent = ''
-  let lyricsUnavailable = false
-  if (lyricsMode !== 'none') {
-    onProgress('Retrieving synchronized lyrics...')
-    try {
-      const lyrRes = await fetch(apiUrl('/api/songs/' + encodeURIComponent(track.id) + '/lyrics'))
-      if (lyrRes.ok) {
-        const lyrJson = await lyrRes.json()
-        lyricsContent = cleanLyrics((lyrJson.data && (lyrJson.data.lyrics || lyrJson.data.lyrics_text)) || '')
-      }
-    } catch (e) {
-      console.warn('Lyrics fetch warning:', e)
-    }
-    lyricsUnavailable = !lyricsContent
-  }
+  const lyricsUnavailable = !lyricsContent
 
   onProgress('Tagging MP4 container with artwork & metadata...')
   const tagged = await tagMp4InWorker(audioBytes, {

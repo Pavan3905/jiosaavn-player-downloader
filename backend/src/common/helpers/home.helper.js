@@ -1,0 +1,222 @@
+import { Endpoints } from '../constants/index.js';
+import { createImageLinks } from './link.helper.js';
+import { useFetch } from './fetch.helper.js';
+import { createSongPayload } from '../../modules/songs/helpers/index.js';
+
+const HOME_LANGUAGES = ['Hindi', 'Kannada', 'Telugu', 'Tamil', 'Malayalam', 'Punjabi'];
+const HOME_FRESH_TTL_MS = 2 * 60 * 1000;
+const HOME_STALE_TTL_MS = 15 * 60 * 1000;
+
+let homeCache = null;
+let pendingHomePromise = null;
+
+const pluralizeType = (type) => {
+    if (type === 'album') return 'albums';
+    if (type === 'playlist') return 'playlists';
+    if (type === 'artist') return 'artists';
+    return 'songs';
+};
+
+const normalizeBrowseItem = (raw) => {
+    if (!raw || !raw.id) return null;
+    if (raw.type === 'song') {
+        return { ...createSongPayload(raw), cardType: 'songs' };
+    }
+
+    const cardType = pluralizeType(raw.type);
+    const primaryArtists = raw.more_info?.artistMap?.primary_artists;
+    const artistText = Array.isArray(primaryArtists) && primaryArtists.length
+        ? primaryArtists.map((a) => a.name).filter(Boolean).join(', ')
+        : raw.subtitle || raw.more_info?.firstname || '';
+
+    return {
+        id: raw.id,
+        name: raw.title || raw.name || 'Untitled',
+        title: raw.title || raw.name || 'Untitled',
+        type: raw.type || 'playlist',
+        cardType,
+        subtitle: artistText,
+        year: raw.year || raw.more_info?.release_date?.slice(0, 4) || null,
+        songCount: raw.more_info?.song_count ? Number(raw.more_info.song_count) : null,
+        lastUpdated: raw.more_info?.last_updated ? Number(raw.more_info.last_updated) : 0,
+        image: createImageLinks(raw.image),
+        url: raw.perma_url || ''
+    };
+};
+
+const normalizeSearchPlaylist = (raw) => ({
+    id: raw.id,
+    name: raw.title || raw.name || 'Playlist',
+    title: raw.title || raw.name || 'Playlist',
+    type: 'playlist',
+    cardType: 'playlists',
+    subtitle: raw.more_info?.song_count ? `${raw.more_info.song_count} tracks` : (raw.subtitle || 'Playlist'),
+    songCount: raw.more_info?.song_count ? Number(raw.more_info.song_count) : null,
+    image: createImageLinks(raw.image),
+    url: raw.perma_url || ''
+});
+
+const buildLanguageShelf = async (language, releaseYear, bypassCache) => {
+    const query = `new ${language.toLowerCase()} songs ${releaseYear}`;
+    const { data } = await useFetch({
+        endpoint: Endpoints.search.songs,
+        params: { q: query, p: 1, n: 24 },
+        bypassCache
+    });
+
+    const results = Array.isArray(data?.results) ? data.results.map(createSongPayload) : [];
+    const langMatched = results.filter(
+        (song) => song && (song.language || '').toLowerCase() === language.toLowerCase()
+    );
+    const pool = langMatched.length >= 6 ? langMatched : results;
+
+    const currentYearItems = pool.filter((song) => Number.parseInt(song.year, 10) >= releaseYear);
+    const recentItems = currentYearItems.length >= 6
+        ? currentYearItems
+        : pool.filter((song) => Number.parseInt(song.year, 10) >= releaseYear - 1);
+
+    const items = (recentItems.length >= 4 ? recentItems : pool)
+        .sort((a, b) => (Date.parse(b.releaseDate) || 0) - (Date.parse(a.releaseDate) || 0))
+        .slice(0, 12)
+        .map((song) => ({ ...song, cardType: 'songs' }));
+
+    return {
+        key: `songs-${language.toLowerCase()}`,
+        id: 'songs',
+        language,
+        title: `Latest ${language}`,
+        items
+    };
+};
+
+const buildHomePayload = async (bypassCache = false) => {
+    const releaseYear = new Date().getFullYear();
+
+    const [browseResult, latestPlaylistsResult, ...languageShelves] = await Promise.all([
+        useFetch({ endpoint: Endpoints.modules, params: {}, bypassCache }),
+        useFetch({
+            endpoint: Endpoints.search.playlists,
+            params: { q: `trending hits ${releaseYear}`, p: 1, n: 15 },
+            bypassCache
+        }),
+        ...HOME_LANGUAGES.map((lang) => buildLanguageShelf(lang, releaseYear, bypassCache).catch(() => null))
+    ]);
+
+    const shelves = [];
+    const modules = browseResult?.data;
+
+    // 1. Fresh playlists (latest year trending playlists + recently updated editorial playlists)
+    const freshSearchPlaylists = Array.isArray(latestPlaylistsResult?.data?.results)
+        ? latestPlaylistsResult.data.results.map(normalizeSearchPlaylist)
+        : [];
+    const editorialPlaylists = (modules?.top_playlists || [])
+        .map(normalizeBrowseItem)
+        .filter(Boolean)
+        .sort((a, b) => (b.lastUpdated || 0) - (a.lastUpdated || 0));
+
+    const seenPl = new Set();
+    const mergedPlaylists = [];
+    for (const pl of [...freshSearchPlaylists, ...editorialPlaylists]) {
+        if (!pl?.id || seenPl.has(pl.id)) continue;
+        seenPl.add(pl.id);
+        mergedPlaylists.push(pl);
+    }
+
+    if (mergedPlaylists.length) {
+        shelves.push({
+            key: 'latest-playlists',
+            id: 'playlists',
+            language: 'Playlists',
+            title: `Latest Playlists ${releaseYear}`,
+            items: mergedPlaylists.slice(0, 15)
+        });
+    }
+
+    if (modules) {
+        const newReleases = (modules.new_albums || [])
+            .map(normalizeBrowseItem)
+            .filter(Boolean)
+            .slice(0, 15);
+        if (newReleases.length) {
+            shelves.push({
+                key: 'new-releases',
+                id: 'mixed',
+                language: 'New',
+                title: 'New Releases',
+                items: newReleases
+            });
+        }
+
+        const trendingItems = (modules.new_trending || [])
+            .map(normalizeBrowseItem)
+            .filter(Boolean)
+            .slice(0, 15);
+        if (trendingItems.length) {
+            shelves.push({
+                key: 'trending-now',
+                id: 'mixed',
+                language: 'Trending',
+                title: 'Trending Now',
+                items: trendingItems
+            });
+        }
+
+        const chartItems = (modules.charts || [])
+            .map(normalizeBrowseItem)
+            .filter(Boolean)
+            .slice(0, 12);
+        if (chartItems.length) {
+            shelves.push({
+                key: 'top-charts',
+                id: 'playlists',
+                language: 'Charts',
+                title: 'Top Charts',
+                items: chartItems
+            });
+        }
+    }
+
+    for (const shelf of languageShelves) {
+        if (shelf && shelf.items.length > 0) {
+            shelves.push(shelf);
+        }
+    }
+
+    return {
+        generatedAt: Date.now(),
+        shelves
+    };
+};
+
+const refreshHomeCache = (bypassCache = false) => {
+    if (!bypassCache && pendingHomePromise) return pendingHomePromise;
+    pendingHomePromise = buildHomePayload(bypassCache)
+        .then((payload) => {
+            if (payload.shelves.length > 0) {
+                homeCache = { data: payload, timestamp: Date.now() };
+            }
+            return payload;
+        })
+        .finally(() => {
+            pendingHomePromise = null;
+        });
+    return pendingHomePromise;
+};
+
+export const getHomeFeed = async ({ forceRefresh = false } = {}) => {
+    if (!forceRefresh && homeCache) {
+        const age = Date.now() - homeCache.timestamp;
+        if (age < HOME_FRESH_TTL_MS) {
+            return homeCache.data;
+        }
+        if (age < HOME_STALE_TTL_MS) {
+            refreshHomeCache(false).catch(() => {});
+            return homeCache.data;
+        }
+    }
+    return refreshHomeCache(forceRefresh);
+};
+
+export const warmHomeCache = () => {
+    refreshHomeCache(false).catch(() => {});
+};
