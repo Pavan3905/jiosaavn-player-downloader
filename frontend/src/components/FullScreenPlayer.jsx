@@ -159,6 +159,21 @@ export function FullScreenPlayer({
           </button>
         </header>
 
+        <div className="fs-meta">
+          <h1>{currentTrack.name}</h1>
+          <p>{currentTrack.artist}</p>
+          {currentTrack.album?.name && currentTrack.album.name !== 'Single' && (
+            <button
+              type="button"
+              className="fs-album-sublink"
+              onClick={() => { onClose(); onGoToAlbum?.(currentTrack.album) }}
+            >
+              <Disc3 size={12} />
+              <span>{currentTrack.album.name}</span>
+            </button>
+          )}
+        </div>
+
         <div className="fs-stage">
           {tab === 'lyrics' ? (
             <div className="fs-lyrics" ref={lyricsBoxRef}>
@@ -192,21 +207,6 @@ export function FullScreenPlayer({
               <img src={artwork} alt={currentTrack.name} className={`fs-art ${isPlaying ? 'playing' : ''}`} />
             </div>
           )}
-
-          <div className="fs-meta">
-            <h1>{currentTrack.name}</h1>
-            <p>{currentTrack.artist}</p>
-            {currentTrack.album?.name && currentTrack.album.name !== 'Single' && (
-              <button
-                type="button"
-                className="fs-album-sublink"
-                onClick={() => { onClose(); onGoToAlbum?.(currentTrack.album) }}
-              >
-                <Disc3 size={12} />
-                <span>{currentTrack.album.name}</span>
-              </button>
-            )}
-          </div>
         </div>
 
         <div className="fs-footer">
