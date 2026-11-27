@@ -161,17 +161,19 @@ export function FullScreenPlayer({
 
         <div className="fs-meta">
           <h1>{currentTrack.name}</h1>
-          <p>{currentTrack.artist}</p>
-          {currentTrack.album?.name && currentTrack.album.name !== 'Single' && (
-            <button
-              type="button"
-              className="fs-album-sublink"
-              onClick={() => { onClose(); onGoToAlbum?.(currentTrack.album) }}
-            >
-              <Disc3 size={12} />
-              <span>{currentTrack.album.name}</span>
-            </button>
-          )}
+          <div className="fs-meta-extra">
+            <p>{currentTrack.artist}</p>
+            {currentTrack.album?.name && currentTrack.album.name !== 'Single' && (
+              <button
+                type="button"
+                className="fs-album-sublink"
+                onClick={() => { onClose(); onGoToAlbum?.(currentTrack.album) }}
+              >
+                <Disc3 size={12} />
+                <span>{currentTrack.album.name}</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="fs-stage">
@@ -207,6 +209,20 @@ export function FullScreenPlayer({
               <img src={artwork} alt={currentTrack.name} className={`fs-art ${isPlaying ? 'playing' : ''}`} />
             </div>
           )}
+
+          <div className="fs-stage-meta">
+            <p className="fs-stage-artist">{currentTrack.artist}</p>
+            {currentTrack.album?.name && currentTrack.album.name !== 'Single' && (
+              <button
+                type="button"
+                className="fs-album-sublink"
+                onClick={() => { onClose(); onGoToAlbum?.(currentTrack.album) }}
+              >
+                <Disc3 size={12} />
+                <span>{currentTrack.album.name}</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="fs-footer">
