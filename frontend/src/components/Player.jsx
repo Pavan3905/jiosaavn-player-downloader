@@ -146,16 +146,12 @@ export function Player({
           />
         </div>
 
-        <button type="button" className="ctrl-btn" onClick={() => onDownload(currentTrack)} disabled={isDownloading} title="Download M4A" aria-label="Download song">
+        <button type="button" className="ctrl-btn hide-mobile" onClick={() => onDownload(currentTrack)} disabled={isDownloading} title="Download M4A" aria-label="Download song">
           {isDownloading ? <Loader2 size={16} className="spin" /> : <Download size={16} />}
         </button>
 
         <button type="button" className={`play-btn show-mobile-only ${isPlaying ? 'playing' : ''}`} onClick={onTogglePlayPause} aria-label={isPlaying ? 'Pause' : 'Play'}>
-          {isBuffering ? <Loader2 size={16} className="spin" /> : isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
-        </button>
-
-        <button type="button" className="ctrl-btn show-mobile-only" onClick={onPlayNext} aria-label="Next track">
-          <SkipForward size={17} />
+          {isBuffering ? <Loader2 size={18} className="spin" /> : isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
         </button>
 
         <button type="button" className="ctrl-btn hide-mobile" onClick={onOpenFullScreen} title="Expand (F)" aria-label="Full screen player">
