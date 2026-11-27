@@ -7,6 +7,7 @@ import { compress } from 'hono/compress';
 import { AlbumController, ArtistController, SearchController, SongController } from './modules/index.js';
 import { PlaylistController } from './modules/playlists/controllers/index.js';
 import { SearchService } from './modules/search/services/index.js';
+import { pickTopResult } from './modules/search/helpers/search-rank.helper.js';
 import { getHomeFeed } from './common/helpers/index.js';
 
 const isAllowedMediaUrl = (value) => {
@@ -91,27 +92,45 @@ export class App {
             c.header('Cache-Control', refresh ? 'no-store' : 'public, max-age=60, s-maxage=300, stale-while-revalidate=1800');
             return c.json({ success: true, data });
         });
-        // Unified Spotify-style search overview (songs, albums, artists, playlists in 1 request)
+        // Unified Spotify-style intelligent search overview
         const searchService = new SearchService();
         this.app.get('/api/search/overview', async (c) => {
             const query = (c.req.query('query') || '').trim();
             if (!query) {
                 return c.json({ success: false, message: 'query is required' }, 400);
             }
-            const [songs, albums, artists, playlists] = await Promise.all([
-                searchService.searchSongs({ query, page: 0, limit: 6 }).catch(() => ({ total: 0, results: [] })),
-                searchService.searchAlbums({ query, page: 0, limit: 8 }).catch(() => ({ total: 0, results: [] })),
-                searchService.searchArtists({ query, page: 0, limit: 8 }).catch(() => ({ total: 0, results: [] })),
-                searchService.searchPlaylists({ query, page: 0, limit: 8 }).catch(() => ({ total: 0, results: [] }))
+            const sort = c.req.query('sort') === 'latest' ? 'latest' : 'smart';
+            const [allRes, songs, albums, artists, playlists] = await Promise.all([
+                searchService.searchAll(query).catch(() => null),
+                searchService.searchSongs({ query, page: 0, limit: 25, sort }).catch(() => ({ total: 0, results: [] })),
+                searchService.searchAlbums({ query, page: 0, limit: 10 }).catch(() => ({ total: 0, results: [] })),
+                searchService.searchArtists({ query, page: 0, limit: 10 }).catch(() => ({ total: 0, results: [] })),
+                searchService.searchPlaylists({ query, page: 0, limit: 10 }).catch(() => ({ total: 0, results: [] }))
             ]);
+
+            const songList = (songs.results || []).slice(0, 8);
+            const albumList = albums.results || [];
+            const artistList = artists.results || [];
+            const playlistList = playlists.results || [];
+
+            const topResult = pickTopResult({
+                query,
+                topQuery: allRes?.topQuery?.results || [],
+                songs: songList,
+                albums: albumList,
+                artists: artistList,
+                playlists: playlistList
+            });
+
             c.header('Cache-Control', 'public, max-age=60, s-maxage=300');
             return c.json({
                 success: true,
                 data: {
-                    songs: songs.results || [],
-                    albums: albums.results || [],
-                    artists: artists.results || [],
-                    playlists: playlists.results || [],
+                    topResult,
+                    songs: songList,
+                    albums: albumList.slice(0, 8),
+                    artists: artistList.slice(0, 8),
+                    playlists: playlistList.slice(0, 8),
                     totals: {
                         songs: songs.total || 0,
                         albums: albums.total || 0,

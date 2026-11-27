@@ -1,6 +1,7 @@
 import { Endpoints } from '../../../../common/constants/index.js';
 import { useFetch } from '../../../../common/helpers/index.js';
 import { createSearchAlbumPayload } from '../../helpers/index.js';
+import { rankAlbums } from '../../helpers/search-rank.helper.js';
 export class SearchAlbumsUseCase {
     constructor() { }
     async execute({ query, limit, page }) {
@@ -16,6 +17,10 @@ export class SearchAlbumsUseCase {
         if (!data) {
             return { total: 0, start: 0, results: [] };
         }
-        return createSearchAlbumPayload(data);
+        const payload = createSearchAlbumPayload(data);
+        if (apiPage === 1) {
+            payload.results = rankAlbums(payload.results, query);
+        }
+        return payload;
     }
 }

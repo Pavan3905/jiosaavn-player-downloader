@@ -63,6 +63,7 @@ export default function App() {
   const [searchInput, setSearchInput] = useState(initQ)
   const [searchQuery, setSearchQuery] = useState(initQ)
   const [searchType, setSearchType] = useState(initType)
+  const [songSort, setSongSort] = useState('smart')
   const [homeShelves, setHomeShelves] = useState([])
   const [homeLang, setHomeLang] = useState('All')
   const [isRefreshingHome, setIsRefreshingHome] = useState(false)
@@ -148,7 +149,7 @@ export default function App() {
     }
   }, [showToast])
 
-  const runSearch = useCallback(async (query, pageNum = 0, append = false, category = searchType) => {
+  const runSearch = useCallback(async (query, pageNum = 0, append = false, category = searchType, sortMode = songSort) => {
     const trimmed = (query || '').trim()
     if (!trimmed) {
       syncUrl('', category)
@@ -172,12 +173,21 @@ export default function App() {
     const ctrl = abortRef.current
     try {
       if (category === 'all') {
-        const res = await fetch(apiUrl(`/api/search/overview?query=${encodeURIComponent(trimmed)}`), { signal: ctrl?.signal })
+        const res = await fetch(
+          apiUrl(`/api/search/overview?query=${encodeURIComponent(trimmed)}&sort=${sortMode}`),
+          { signal: ctrl?.signal }
+        )
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const json = await res.json()
         if (ctrl?.signal.aborted) return
         const d = json.data || {}
+        const top = d.topResult
+          ? (d.topResult._kind === 'songs'
+              ? { ...(normalizeTrack(d.topResult) || d.topResult), _kind: 'songs' }
+              : d.topResult)
+          : null
         setOverview({
+          topResult: top,
           songs: (d.songs || []).map(normalizeTrack).filter(Boolean),
           albums: d.albums || [],
           artists: d.artists || [],
@@ -190,8 +200,9 @@ export default function App() {
         return
       }
 
+      const sortParam = category === 'songs' ? `&sort=${sortMode}` : ''
       const res = await fetch(
-        apiUrl(`/api/search/${category}?query=${encodeURIComponent(trimmed)}&page=${pageNum}&limit=25`),
+        apiUrl(`/api/search/${category}?query=${encodeURIComponent(trimmed)}&page=${pageNum}&limit=25${sortParam}`),
         { signal: ctrl?.signal }
       )
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -240,7 +251,7 @@ export default function App() {
       }
       loadingMoreRef.current = false
     }
-  }, [cards.length, fetchHome, overview, player, searchType, syncUrl, tracks.length])
+  }, [cards.length, fetchHome, overview, player, searchType, songSort, syncUrl, tracks.length])
 
   // Live Spotify-style search-as-you-type
   useEffect(() => {
@@ -434,17 +445,7 @@ export default function App() {
     || homeShelves[0]?.items?.[0]
     || null
 
-  const topResult = overview
-    ? (overview.artists?.[0] && overview.artists[0].name?.toLowerCase().includes(searchQuery.trim().toLowerCase())
-      ? { ...overview.artists[0], _kind: 'artists' }
-      : overview.songs?.[0]
-        ? { ...overview.songs[0], _kind: 'songs' }
-        : overview.albums?.[0]
-          ? { ...overview.albums[0], _kind: 'albums' }
-          : overview.playlists?.[0]
-            ? { ...overview.playlists[0], _kind: 'playlists' }
-            : null)
-    : null
+  const topResult = overview?.topResult || null
 
   const overviewEmpty = overview && !overview.songs.length && !overview.albums.length && !overview.artists.length && !overview.playlists.length
 
@@ -545,23 +546,46 @@ export default function App() {
 
         {/* Search Category Bar (Spotify-style) */}
         {Boolean(searchQuery.trim()) && !activeCollection && (
-          <nav className="cat-tabs search-cat-bar" role="tablist" aria-label="Search filter">
-            {SEARCH_CATEGORIES.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                role="tab"
-                aria-selected={searchType === c.id}
-                className={`cat-tab ${searchType === c.id ? 'active' : ''}`}
-                onClick={() => {
-                  setSearchType(c.id)
-                  runSearch(searchQuery, 0, false, c.id)
-                }}
-              >
-                {c.label}
-              </button>
-            ))}
-          </nav>
+          <div className="search-controls-row">
+            <nav className="cat-tabs search-cat-bar" role="tablist" aria-label="Search filter">
+              {SEARCH_CATEGORIES.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={searchType === c.id}
+                  className={`cat-tab ${searchType === c.id ? 'active' : ''}`}
+                  onClick={() => {
+                    setSearchType(c.id)
+                    runSearch(searchQuery, 0, false, c.id, songSort)
+                  }}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </nav>
+
+            {(searchType === 'all' || searchType === 'songs') && (
+              <div className="sort-pills" role="group" aria-label="Sort songs">
+                {[
+                  { id: 'smart', label: 'Best' },
+                  { id: 'latest', label: 'Latest' }
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`sort-pill ${songSort === opt.id ? 'active' : ''}`}
+                    onClick={() => {
+                      setSongSort(opt.id)
+                      runSearch(searchQuery, 0, false, searchType, opt.id)
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         )}
 
         {activeCollection && (

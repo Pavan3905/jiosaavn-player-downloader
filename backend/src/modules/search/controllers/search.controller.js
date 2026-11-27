@@ -78,6 +78,12 @@ export class SearchController {
                         type: 'integer',
                         example: '10',
                         default: '10'
+                    }),
+                    sort: z.enum(['smart', 'latest']).optional().openapi({
+                        title: 'Sort order',
+                        description: 'smart (relevance + recency) or latest (newest release first)',
+                        type: 'string',
+                        default: 'smart'
                     })
                 })
             },
@@ -101,8 +107,8 @@ export class SearchController {
                 }
             }
         }), async (ctx) => {
-            const { query, page, limit } = ctx.req.valid('query');
-            const result = await this.searchService.searchSongs({ query, page: page || 0, limit: limit || 10 });
+            const { query, page, limit, sort } = ctx.req.valid('query');
+            const result = await this.searchService.searchSongs({ query, page: page || 0, limit: limit || 10, sort: sort || 'smart' });
             return ctx.json({ success: true, data: result });
         });
         this.controller.openapi(createRoute({

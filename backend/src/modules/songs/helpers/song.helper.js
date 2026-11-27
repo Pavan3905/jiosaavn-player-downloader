@@ -1,5 +1,6 @@
 import { createDownloadLinks, createImageLinks } from '../../../common/helpers/index.js';
 import { createArtistMapPayload } from '../../artists/helpers/index.js';
+import { extractDateFromImage } from '../../search/helpers/search-rank.helper.js';
 
 const safeMapArtists = (list) => Array.isArray(list) ? list.map(createArtistMapPayload) : [];
 
@@ -8,7 +9,7 @@ export const createSongPayload = (song) => ({
     name: song.title,
     type: song.type,
     year: song.year || null,
-    releaseDate: song.more_info?.release_date || null,
+    releaseDate: song.more_info?.release_date || extractDateFromImage(song.image) || null,
     duration: song.more_info?.duration ? Number(song.more_info?.duration) : null,
     label: song.more_info?.label || null,
     explicitContent: song.explicit_content === '1',
