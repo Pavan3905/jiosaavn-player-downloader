@@ -2,17 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiUrl, getAudioCandidates, normalizeTrack } from '../utils/helpers.js'
 import { resolveTrackDetails } from '../utils/audioTagger.js'
 
-const QUALITY_KEY = 'saavn_stream_quality_v1'
-export const QUALITIES = ['320kbps', '160kbps', '96kbps']
-
-const readQuality = () => {
-  try {
-    const val = localStorage.getItem(QUALITY_KEY)
-    return QUALITIES.includes(val) ? val : '320kbps'
-  } catch {
-    return '320kbps'
-  }
-}
+const HIGHEST_QUALITY = '320kbps'
 
 export function usePlayer({ showToast }) {
   const audioRef = useRef(null)
@@ -33,16 +23,15 @@ export function usePlayer({ showToast }) {
   const [shuffle, setShuffle] = useState(false)
   const [repeat, setRepeat] = useState('none')
   const [volume, setVolume] = useState(0.8)
-  const [quality, setQuality] = useState(readQuality)
 
-  const stateRef = useRef({ queue, currentIndex, currentTrack, repeat, shuffle, volume, quality })
+  const stateRef = useRef({ queue, currentIndex, currentTrack, repeat, shuffle, volume })
   useEffect(() => {
-    stateRef.current = { queue, currentIndex, currentTrack, repeat, shuffle, volume, quality }
-  }, [queue, currentIndex, currentTrack, repeat, shuffle, volume, quality])
+    stateRef.current = { queue, currentIndex, currentTrack, repeat, shuffle, volume }
+  }, [queue, currentIndex, currentTrack, repeat, shuffle, volume])
 
-  const buildUrls = useCallback((track, q) => {
+  const buildUrls = useCallback((track) => {
     const urls = []
-    for (const c of getAudioCandidates(track, q)) {
+    for (const c of getAudioCandidates(track, HIGHEST_QUALITY)) {
       urls.push(c.url, apiUrl(`/api/stream?url=${encodeURIComponent(c.url)}`))
     }
     return urls
@@ -86,12 +75,12 @@ export function usePlayer({ showToast }) {
     setCurrentIndex(idx)
     setCurrentTrack(track)
 
-    let urls = buildUrls(track, stateRef.current.quality)
+    let urls = buildUrls(track)
     if (!urls.length) {
       setIsBuffering(true)
       try {
         await resolveTrackDetails(track)
-        urls = buildUrls(track, stateRef.current.quality)
+        urls = buildUrls(track)
       } catch (err) {
         setIsBuffering(false)
         showToast(err.message || 'Could not resolve audio stream', true)
@@ -191,34 +180,6 @@ export function usePlayer({ showToast }) {
     audioRef.current.volume = clamped
     setVolume(clamped)
   }, [])
-
-  const changeQuality = useCallback(async (newQuality) => {
-    setQuality(newQuality)
-    try { localStorage.setItem(QUALITY_KEY, newQuality) } catch {}
-    showToast(`Quality: ${newQuality}`)
-
-    const track = stateRef.current.currentTrack
-    const audio = audioRef.current
-    if (!track || !audio.src) return
-
-    const urls = buildUrls(track, newQuality)
-    if (!urls.length) return
-
-    const wasPlaying = !audio.paused
-    const resumeTime = audio.currentTime || 0
-    fallbackRef.current = { urls, index: 0 }
-
-    if (wasPlaying) await startSource(urls[0], resumeTime)
-    else {
-      audio.src = urls[0]
-      audio.currentTime = resumeTime
-    }
-  }, [buildUrls, showToast, startSource])
-
-  const cycleQuality = useCallback(() => {
-    const idx = QUALITIES.indexOf(stateRef.current.quality)
-    changeQuality(QUALITIES[(idx + 1) % QUALITIES.length])
-  }, [changeQuality])
 
   const toggleShuffle = useCallback(() => {
     setShuffle((prev) => {
@@ -353,7 +314,6 @@ export function usePlayer({ showToast }) {
     shuffle,
     repeat,
     volume,
-    quality,
     playAtIndex,
     playQueue,
     togglePlayPause,
@@ -361,8 +321,6 @@ export function usePlayer({ showToast }) {
     playPrev,
     seek,
     changeVolume,
-    changeQuality,
-    cycleQuality,
     toggleShuffle,
     toggleRepeat,
     removeFromQueue,

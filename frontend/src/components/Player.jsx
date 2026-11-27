@@ -28,7 +28,6 @@ export function Player({
   shuffle,
   repeat,
   volume,
-  quality,
   queueCount,
   onTogglePlayPause,
   onPlayPrev,
@@ -37,7 +36,6 @@ export function Player({
   onToggleRepeat,
   onSeek,
   onVolumeChange,
-  onCycleQuality,
   onDownload,
   onOpenFullScreen,
   onOpenLyrics,
@@ -121,10 +119,6 @@ export function Player({
       </div>
 
       <div className="player-right">
-        <button type="button" className="quality-chip hide-mobile" onClick={onCycleQuality} title="Click to switch streaming quality">
-          {quality.replace('kbps', 'k')}
-        </button>
-
         <button type="button" className="ctrl-btn hide-mobile" onClick={onOpenLyrics} title="Lyrics (L)" aria-label="Open lyrics">
           <FileText size={16} />
         </button>

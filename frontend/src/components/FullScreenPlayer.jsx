@@ -8,18 +8,14 @@ import {
   Shuffle,
   Repeat,
   Repeat1,
-  Volume2,
-  VolumeX,
   Download,
   Loader2,
   Disc3,
-  FileText,
-  ListMusic
+  FileText
 } from 'lucide-react'
 import { fetchLyricsCached } from '../utils/helpers.js'
 import { useAudioTime } from '../utils/useAudioTime.js'
 import { SeekBar } from './SeekBar.jsx'
-import { QUALITIES } from '../hooks/usePlayer.js'
 
 const FALLBACK_COVER = 'https://www.jiosaavn.com/_i/3.0/artist-default-music.png'
 
@@ -32,8 +28,6 @@ export function FullScreenPlayer({
   isBuffering,
   shuffle,
   repeat,
-  volume,
-  quality,
   initialTab = 'artwork',
   onTogglePlayPause,
   onPlayPrev,
@@ -41,14 +35,12 @@ export function FullScreenPlayer({
   onToggleShuffle,
   onToggleRepeat,
   onSeek,
-  onVolumeChange,
-  onQualityChange,
   onDownload,
-  onOpenQueue,
   onGoToAlbum,
   isDownloading
 }) {
   const { currentTime, duration } = useAudioTime(audioRef, isOpen && Boolean(currentTrack))
+  const lyricsBoxRef = useRef(null)
   const activeLineRef = useRef(null)
   const touchRef = useRef({ x: 0, y: 0, t: 0, skip: false })
   const [tab, setTab] = useState(initialTab)
@@ -68,15 +60,9 @@ export function FullScreenPlayer({
     setLyricsTrackId(currentTrack.id)
     setLoadingLyrics(true)
     fetchLyricsCached(currentTrack.id)
-      .then((res) => {
-        if (!cancelled) setLyrics(res)
-      })
-      .catch(() => {
-        if (!cancelled) setLyrics(null)
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingLyrics(false)
-      })
+      .then((res) => { if (!cancelled) setLyrics(res) })
+      .catch(() => { if (!cancelled) setLyrics(null) })
+      .finally(() => { if (!cancelled) setLoadingLyrics(false) })
     return () => { cancelled = true }
   }, [isOpen, currentTrack?.id])
 
@@ -93,14 +79,17 @@ export function FullScreenPlayer({
   let activeIdx = -1
   if (lyrics?.synced) {
     for (let i = lyrics.lines.length - 1; i >= 0; i--) {
-      if (currentTime >= lyrics.lines[i].time) { activeIdx = i; break }
+      if (currentTime + 0.15 >= lyrics.lines[i].time) { activeIdx = i; break }
     }
   }
 
   useEffect(() => {
-    if (tab === 'lyrics' && activeIdx >= 0) {
-      activeLineRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-    }
+    if (tab !== 'lyrics' || activeIdx < 0) return
+    const box = lyricsBoxRef.current
+    const el = activeLineRef.current
+    if (!box || !el) return
+    const targetTop = Math.max(0, el.offsetTop - box.clientHeight / 2 + el.clientHeight / 2)
+    box.scrollTo({ top: targetTop, behavior: 'smooth' })
   }, [tab, activeIdx])
 
   if (!isOpen || !currentTrack) return null
@@ -163,17 +152,18 @@ export function FullScreenPlayer({
           <button
             type="button"
             className="fs-btn"
-            onClick={() => { onClose(); onOpenQueue?.() }}
-            title="Queue (Q)"
-            aria-label="Open queue"
+            onClick={() => onDownload(currentTrack)}
+            disabled={isDownloading}
+            title="Download M4A"
+            aria-label="Download song"
           >
-            <ListMusic size={18} />
+            {isDownloading ? <Loader2 size={18} className="spin" /> : <Download size={18} />}
           </button>
         </header>
 
         <div className="fs-stage">
           {tab === 'lyrics' ? (
-            <div className="fs-lyrics">
+            <div className="fs-lyrics" ref={lyricsBoxRef}>
               {loadingLyrics ? (
                 <div className="fs-lyrics-state"><Loader2 size={22} className="spin" /><span>Loading lyrics...</span></div>
               ) : lyrics?.lines?.length ? (
@@ -240,32 +230,6 @@ export function FullScreenPlayer({
             <button type="button" className={`fs-btn ${repeat !== 'none' ? 'active' : ''}`} onClick={onToggleRepeat} aria-label="Repeat">
               {repeat === 'one' ? <Repeat1 size={18} /> : <Repeat size={18} />}
             </button>
-          </div>
-
-          <div className="fs-tools">
-            <div className="fs-qualities">
-              {QUALITIES.map((q) => (
-                <button key={q} type="button" className={`quality-chip ${quality === q ? 'active' : ''}`} onClick={() => onQualityChange(q)}>
-                  {q.replace('kbps', 'k')}
-                </button>
-              ))}
-            </div>
-
-            <div className="vol-group">
-              <button type="button" className="fs-btn-sm" onClick={() => onVolumeChange(volume > 0 ? 0 : 0.8)} aria-label="Mute">
-                {volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
-              </button>
-              <input type="range" min="0" max="1" step="0.01" className="vol-range" value={volume} onChange={(e) => onVolumeChange(parseFloat(e.target.value))} aria-label="Volume" />
-            </div>
-
-            <div className="fs-actions">
-              <button type="button" className="fs-btn" onClick={() => { onClose(); onOpenQueue?.() }} title="Queue (Q)" aria-label="Open queue">
-                <ListMusic size={18} />
-              </button>
-              <button type="button" className="fs-btn" onClick={() => onDownload(currentTrack)} disabled={isDownloading} title="Download" aria-label="Download song">
-                {isDownloading ? <Loader2 size={18} className="spin" /> : <Download size={18} />}
-              </button>
-            </div>
           </div>
         </div>
       </div>

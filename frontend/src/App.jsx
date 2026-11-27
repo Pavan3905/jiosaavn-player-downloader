@@ -337,7 +337,7 @@ export default function App() {
     setDownloadingIds((p) => new Set(p).add(track.id))
     showToast(`Downloading “${track.name}”...`)
     try {
-      await downloadTrackWithMetadata(track, 'embed', () => {}, player.stateRef.current.quality)
+      await downloadTrackWithMetadata(track, 'embed', () => {}, '320kbps')
       showToast(`✓ Saved “${track.name}”`)
     } catch (err) {
       showToast(err.message || 'Download failed', true)
@@ -357,7 +357,7 @@ export default function App() {
         const track = tracks[idx++]
         setDownloadingIds((p) => new Set(p).add(track.id))
         try {
-          await downloadTrackWithMetadata(track, 'embed', () => {}, player.stateRef.current.quality)
+          await downloadTrackWithMetadata(track, 'embed', () => {}, '320kbps')
           ok++
         } catch {}
         finally {
@@ -468,7 +468,18 @@ export default function App() {
       <main className={`container ${player.currentTrack ? 'with-player' : ''}`}>
         {/* Home Spotlight & Language Bar */}
         {isDiscover && !isLoading && spotlight && (
-          <section className="spotlight">
+          <section
+            className="spotlight"
+            role="button"
+            tabIndex={0}
+            onClick={() => handleHomeCard(spotlight.id, spotlight.cardType || 'playlists', spotlight)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                handleHomeCard(spotlight.id, spotlight.cardType || 'playlists', spotlight)
+              }
+            }}
+          >
             <img
               src={(Array.isArray(spotlight.image) && spotlight.image.at(-1)?.url) || spotlight.image || FALLBACK_COVER}
               alt=""
@@ -478,7 +489,7 @@ export default function App() {
             <button
               type="button"
               className="spotlight-refresh"
-              onClick={() => fetchHome(true)}
+              onClick={(e) => { e.stopPropagation(); fetchHome(true) }}
               disabled={isRefreshingHome}
               title="Refresh latest playlists"
               aria-label="Refresh latest playlists"
@@ -499,21 +510,15 @@ export default function App() {
                   <button
                     type="button"
                     className="btn-collection-play"
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.stopPropagation()
                       const t = spotlight.cardType || 'playlists'
                       if (t === 'songs') handleHomeCard(spotlight.id, t, spotlight)
                       else playCollectionQuick(spotlight.id, t)
                     }}
                   >
                     <Play size={16} fill="currentColor" />
-                    <span>Play Now</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-collection-action"
-                    onClick={() => handleHomeCard(spotlight.id, spotlight.cardType || 'playlists', spotlight)}
-                  >
-                    <span>Explore</span>
+                    <span>Play</span>
                   </button>
                 </div>
               </div>
@@ -804,7 +809,6 @@ export default function App() {
           shuffle={player.shuffle}
           repeat={player.repeat}
           volume={player.volume}
-          quality={player.quality}
           queueCount={player.queue.length}
           onTogglePlayPause={player.togglePlayPause}
           onPlayPrev={player.playPrev}
@@ -813,7 +817,6 @@ export default function App() {
           onToggleRepeat={player.toggleRepeat}
           onSeek={player.seek}
           onVolumeChange={player.changeVolume}
-          onCycleQuality={player.cycleQuality}
           onDownload={handleDownload}
           onOpenFullScreen={() => { setFsTab('artwork'); setIsFullScreen(true) }}
           onOpenLyrics={() => { setFsTab('lyrics'); setIsFullScreen(true) }}
@@ -840,8 +843,6 @@ export default function App() {
         isBuffering={player.isBuffering}
         shuffle={player.shuffle}
         repeat={player.repeat}
-        volume={player.volume}
-        quality={player.quality}
         initialTab={fsTab}
         onTogglePlayPause={player.togglePlayPause}
         onPlayPrev={player.playPrev}
@@ -849,10 +850,7 @@ export default function App() {
         onToggleShuffle={player.toggleShuffle}
         onToggleRepeat={player.toggleRepeat}
         onSeek={player.seek}
-        onVolumeChange={player.changeVolume}
-        onQualityChange={player.changeQuality}
         onDownload={handleDownload}
-        onOpenQueue={() => setIsQueueOpen(true)}
         onGoToAlbum={(album) => album?.id && openCollection(album.id, 'albums')}
         isDownloading={downloadingIds.has(player.currentTrack?.id)}
       />
