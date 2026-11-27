@@ -8,7 +8,7 @@ serve({
     fetch: app.fetch,
     port
 }, (info) => {
-    console.log(`serein API running on http://localhost:${info.port}`);
+    console.log(`music API running on http://localhost:${info.port}`);
     warmHomeCache();
 });
 

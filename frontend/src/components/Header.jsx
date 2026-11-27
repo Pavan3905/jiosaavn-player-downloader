@@ -14,9 +14,9 @@ export function Header({
   return (
     <header className="topbar">
       <div className="topbar-inner">
-        <button type="button" className="brand" onClick={onSearchClear} aria-label="serein home">
+        <button type="button" className="brand" onClick={onSearchClear} aria-label="music home">
           <span className="brand-dot"><Music2 size={16} /></span>
-          <span className="brand-text">serein</span>
+          <span className="brand-text">music</span>
         </button>
 
         <form

@@ -1,7 +1,7 @@
 {
-  "name": "serein",
+  "name": "music-app",
   "version": "1.0.0",
-  "description": "serein minimal music player and downloader",
+  "description": "Minimal music player and downloader",
   "type": "module",
   "scripts": {
     "dev:backend": "node --watch backend/src/server.js",

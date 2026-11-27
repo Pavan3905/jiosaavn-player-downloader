@@ -231,7 +231,7 @@ export class App {
         this.app.get('/', (c) => {
             return c.json({
                 success: true,
-                message: 'serein API is running',
+                message: 'music API is running',
                 docs: '/docs',
                 openapi: '/swagger'
             });
@@ -259,20 +259,20 @@ export class App {
                 openapi: '3.1.0',
                 info: {
                     version: '1.0.0',
-                    title: 'serein API',
+                    title: 'music API',
                     description: 'Music streaming, search, lyrics, and download API.'
                 },
                 servers: [{ url: `${protocol}//${hostname}${port ? `:${port}` : ''}`, description: 'Current environment' }]
             };
         });
         this.app.get('/docs', apiReference({
-            pageTitle: 'serein API',
+            pageTitle: 'music API',
             theme: 'deepSpace',
             isEditable: false,
             layout: 'modern',
             darkMode: true,
             metaData: {
-                applicationName: 'serein API',
+                applicationName: 'music API',
                 robots: 'noindex, nofollow',
                 description: 'Music streaming, search, lyrics, and download API.'
             },

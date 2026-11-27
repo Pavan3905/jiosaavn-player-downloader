@@ -28,7 +28,7 @@ const fetchLrclibLyrics = async (song) => {
         if (duration > 0) url.searchParams.set('duration', String(duration));
         try {
             const res = await fetch(url.toString(), {
-                headers: { 'User-Agent': 'SereinPlayer/1.0' },
+                headers: { 'User-Agent': 'MusicPlayer/1.0' },
                 signal: AbortSignal.timeout(4500)
             });
             if (!res.ok) return null;
@@ -45,7 +45,7 @@ const fetchLrclibLyrics = async (song) => {
         try {
             const url = `https://lrclib.net/api/search?q=${encodeURIComponent(q)}`;
             const res = await fetch(url, {
-                headers: { 'User-Agent': 'SereinPlayer/1.0' },
+                headers: { 'User-Agent': 'MusicPlayer/1.0' },
                 signal: AbortSignal.timeout(4500)
             });
             if (!res.ok) return null;

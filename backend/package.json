@@ -1,7 +1,7 @@
 {
-  "name": "serein-api",
+  "name": "music-api",
   "version": "1.0.0",
-  "description": "serein music API backend",
+  "description": "Music API backend",
   "type": "module",
   "main": "src/server.js",
   "scripts": {

@@ -1,6 +1,6 @@
 {
-  "name": "serein",
-  "short_name": "serein",
+  "name": "music",
+  "short_name": "music",
   "description": "Minimal music player and downloader.",
   "start_url": "/",
   "id": "/",
