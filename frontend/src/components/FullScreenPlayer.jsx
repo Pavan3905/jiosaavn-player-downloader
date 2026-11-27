@@ -212,7 +212,7 @@ export function FullScreenPlayer({
         </div>
 
         <div className="fs-footer">
-          <SeekBar currentTime={currentTime} duration={duration} onSeek={onSeek} />
+          <SeekBar currentTime={currentTime} duration={duration} isPlaying={isPlaying} onSeek={onSeek} />
 
           <div className="fs-transport">
             <button type="button" className={`fs-btn ${shuffle ? 'active' : ''}`} onClick={onToggleShuffle} aria-label="Shuffle">
@@ -221,7 +221,7 @@ export function FullScreenPlayer({
             <button type="button" className="fs-btn" onClick={onPlayPrev} aria-label="Previous">
               <SkipBack size={22} />
             </button>
-            <button type="button" className="fs-play" onClick={onTogglePlayPause} aria-label={isPlaying ? 'Pause' : 'Play'}>
+            <button type="button" className={`fs-play ${isPlaying ? 'playing' : ''}`} onClick={onTogglePlayPause} aria-label={isPlaying ? 'Pause' : 'Play'}>
               {isBuffering ? <Loader2 size={24} className="spin" /> : isPlaying ? <Pause size={26} fill="currentColor" /> : <Play size={26} fill="currentColor" />}
             </button>
             <button type="button" className="fs-btn" onClick={onPlayNext} aria-label="Next">

@@ -1,7 +1,21 @@
-import React, { useRef, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import { formatDuration } from '../utils/helpers.js'
 
-export function SeekBar({ currentTime, duration, onSeek, className = '' }) {
+const WAVE_PERIOD = 24
+const WAVE_AMPLITUDE = 3.2
+
+function buildWavePath(width, amplitude) {
+  if (width <= 0) return 'M 0 6'
+  let d = 'M 0 6'
+  const step = 4
+  for (let x = step; x <= width + step; x += step) {
+    const y = 6 + Math.sin((x / WAVE_PERIOD) * Math.PI * 2) * amplitude
+    d += ` L ${x} ${y.toFixed(2)}`
+  }
+  return d
+}
+
+export function SeekBar({ currentTime, duration, isPlaying = false, onSeek, className = '' }) {
   const barRef = useRef(null)
   const draggingRef = useRef(false)
   const [hover, setHover] = useState(null)
@@ -45,13 +59,14 @@ export function SeekBar({ currentTime, duration, onSeek, className = '' }) {
   }
 
   const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
+  const wavePath = useMemo(() => buildWavePath(600, WAVE_AMPLITUDE), [])
 
   return (
     <div className={`seek-row ${className}`}>
       <span className="time-code">{formatDuration(currentTime)}</span>
       <div
         ref={barRef}
-        className="seek-track"
+        className={`seek-track ${isPlaying ? 'is-playing' : ''}`}
         role="slider"
         tabIndex={0}
         aria-label="Seek track position"
@@ -65,7 +80,16 @@ export function SeekBar({ currentTime, duration, onSeek, className = '' }) {
         onPointerLeave={() => !draggingRef.current && setHover(null)}
         onKeyDown={handleKeyDown}
       >
-        <div className="seek-fill" style={{ width: `${pct}%` }} />
+        <div className="seek-rail" />
+        <div className="seek-wave-clip" style={{ width: `${pct}%` }}>
+          {isPlaying ? (
+            <svg className="seek-wave-svg" viewBox="0 0 600 12" preserveAspectRatio="none" aria-hidden="true">
+              <path d={wavePath} fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+            </svg>
+          ) : (
+            <div className="seek-flat-fill" />
+          )}
+        </div>
         <div className="seek-thumb" style={{ left: `${pct}%` }} />
         {hover && (
           <div className="seek-tooltip" style={{ left: `${hover.x}px` }}>

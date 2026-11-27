@@ -67,8 +67,11 @@ export function Player({
     }
   }
 
+  const artwork = currentTrack.image || FALLBACK_COVER
+
   return (
     <footer className="player-dock" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+      <div className="player-ambient" style={{ backgroundImage: `url(${artwork})` }} aria-hidden="true" />
       <div className="mini-progress-track" aria-hidden="true">
         <div className="mini-progress-fill" style={{ width: `${pct}%` }} />
       </div>
@@ -80,7 +83,7 @@ export function Player({
         tabIndex={0}
         onKeyDown={(e) => e.key === 'Enter' && onOpenFullScreen?.()}
       >
-        <img className="player-cover" src={currentTrack.image || FALLBACK_COVER} alt={currentTrack.name} />
+        <img className="player-cover" src={artwork} alt={currentTrack.name} />
         <div className="player-meta">
           <div className="player-title">{currentTrack.name}</div>
           <button
@@ -105,7 +108,7 @@ export function Player({
           <button type="button" className="ctrl-btn" onClick={onPlayPrev} title="Previous" aria-label="Previous track">
             <SkipBack size={17} />
           </button>
-          <button type="button" className="play-btn" onClick={onTogglePlayPause} title={isBuffering ? 'Buffering' : isPlaying ? 'Pause (Space)' : 'Play (Space)'} aria-label={isPlaying ? 'Pause' : 'Play'}>
+          <button type="button" className={`play-btn ${isPlaying ? 'playing' : ''}`} onClick={onTogglePlayPause} title={isBuffering ? 'Buffering' : isPlaying ? 'Pause (Space)' : 'Play (Space)'} aria-label={isPlaying ? 'Pause' : 'Play'}>
             {isBuffering ? <Loader2 size={17} className="spin" /> : isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
           </button>
           <button type="button" className="ctrl-btn" onClick={onPlayNext} title="Next" aria-label="Next track">
@@ -115,7 +118,7 @@ export function Player({
             {repeat === 'one' ? <Repeat1 size={15} /> : <Repeat size={15} />}
           </button>
         </div>
-        <SeekBar currentTime={currentTime} duration={duration} onSeek={onSeek} />
+        <SeekBar currentTime={currentTime} duration={duration} isPlaying={isPlaying} onSeek={onSeek} />
       </div>
 
       <div className="player-right">
@@ -148,7 +151,7 @@ export function Player({
           {isDownloading ? <Loader2 size={16} className="spin" /> : <Download size={16} />}
         </button>
 
-        <button type="button" className="play-btn show-mobile-only" onClick={onTogglePlayPause} aria-label={isPlaying ? 'Pause' : 'Play'}>
+        <button type="button" className={`play-btn show-mobile-only ${isPlaying ? 'playing' : ''}`} onClick={onTogglePlayPause} aria-label={isPlaying ? 'Pause' : 'Play'}>
           {isBuffering ? <Loader2 size={16} className="spin" /> : isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
         </button>
 
