@@ -163,7 +163,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .top-result-badge { font-size: 10.5px; font-weight: 700; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); flex-shrink: 0; }
 .top-result-fab { position: absolute; right: 18px; bottom: 18px; width: 42px; height: 42px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; box-shadow: 0 8px 20px rgba(0, 0, 0, .35); transition: transform .16s; }
 .top-result-card:hover .top-result-fab { transform: scale(1.06); }
-.lyrics-credit { margin-top: 10px; font-size: 11px; color: rgba(250, 250, 250, .45); }
+.lyrics-credit { margin-top: 10px; font-size: 11px; color: rgba(250, 250, 250, .45); text-align: center; }
 
 /* Shelves & Cards */
 .home-shelf { margin-bottom: 34px; }
@@ -326,12 +326,12 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .fs-mode-switch { display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .1); }
 .fs-mode-pill { padding: 5px 14px; border-radius: 999px; font-size: 12px; font-weight: 650; color: rgba(250, 250, 250, .7); }
 .fs-mode-pill.active { background: #fafafa; color: #09090b; }
-.fs-lyrics { position: relative; width: 100%; max-width: 540px; height: min(48vh, 380px); padding: 26px 14px; border-radius: 16px; background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .09); overflow-y: auto; display: flex; flex-direction: column; gap: 6px; mask-image: linear-gradient(180deg, transparent, #000 8%, #000 92%, transparent); -webkit-mask-image: linear-gradient(180deg, transparent, #000 8%, #000 92%, transparent); }
-.lyric-line { flex-shrink: 0; text-align: left; font-size: 16px; font-weight: 600; line-height: 1.45; color: rgba(250, 250, 250, .42); padding: 8px 12px; border-radius: 10px; border-left: 2px solid transparent; transition: color .18s, background-color .18s, border-color .18s; }
+.fs-lyrics { position: relative; width: 100%; max-width: 540px; height: min(48vh, 380px); padding: 26px 14px; border-radius: 16px; background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .09); overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; mask-image: linear-gradient(180deg, transparent, #000 8%, #000 92%, transparent); -webkit-mask-image: linear-gradient(180deg, transparent, #000 8%, #000 92%, transparent); }
+.lyric-line { flex-shrink: 0; width: 100%; text-align: center; font-size: 16px; font-weight: 600; line-height: 1.45; color: rgba(250, 250, 250, .42); padding: 8px 14px; border-radius: 10px; transition: color .18s, background-color .18s; }
 .lyric-line:disabled { opacity: 1; cursor: default; }
 .lyric-line.unsynced { color: rgba(250, 250, 250, .92); }
 .lyric-line.synced:hover { color: #fafafa; background: rgba(255, 255, 255, .06); }
-.lyric-line.active { color: #ffffff; background: rgba(16, 185, 129, .2); border-left-color: #10b981; font-weight: 750; }
+.lyric-line.active { color: #ffffff; background: rgba(16, 185, 129, .22); font-weight: 750; }
 .fs-lyrics-state { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: rgba(250, 250, 250, .6); }
 
 .fs-footer { width: 100%; max-width: 540px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
