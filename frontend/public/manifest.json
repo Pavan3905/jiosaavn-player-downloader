@@ -1,16 +1,16 @@
 {
-  "name": "JioSaavn Studio Player",
-  "short_name": "JioSaavn",
-  "description": "High-fidelity music streaming, full-screen playback, and lossless audio downloader.",
+  "name": "serein",
+  "short_name": "serein",
+  "description": "Minimal music player and downloader.",
   "start_url": "/",
   "id": "/",
   "scope": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
   "orientation": "any",
-  "background_color": "#080b09",
-  "theme_color": "#10b981",
-  "categories": ["music", "audio", "entertainment"],
+  "background_color": "#0b0e0c",
+  "theme_color": "#8fd8ab",
+  "categories": ["music", "audio"],
   "icons": [
     {
       "src": "/icon-192.png",
@@ -40,15 +40,6 @@
       "src": "/favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml"
-    }
-  ],
-  "shortcuts": [
-    {
-      "name": "Discover Hits",
-      "short_name": "Top Hits",
-      "description": "Play latest trending releases",
-      "url": "/?s=top+hits",
-      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
     }
   ]
 }

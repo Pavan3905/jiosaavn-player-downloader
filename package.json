@@ -1,7 +1,7 @@
 {
-  "name": "jiosaavn-song-downloader",
+  "name": "serein",
   "version": "1.0.0",
-  "description": "JioSaavn Player & Downloader with Node.js backend and React frontend",
+  "description": "serein minimal music player and downloader",
   "type": "module",
   "scripts": {
     "dev:backend": "node --watch backend/src/server.js",

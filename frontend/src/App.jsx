@@ -14,7 +14,8 @@ import {
   apiUrl,
   decodeHtmlEntities,
   fetchCollectionCached,
-  normalizeTrack
+  normalizeTrack,
+  FALLBACK_COVER
 } from './utils/helpers.js'
 import { downloadTrackWithMetadata } from './utils/audioTagger.js'
 
@@ -28,7 +29,6 @@ const SEARCH_CATEGORIES = [
 ]
 const HOME_LANGS = ['All', 'Hindi', 'Telugu', 'Tamil', 'Kannada', 'Malayalam', 'Punjabi']
 const HOME_CLIENT_TTL_MS = 2 * 60 * 1000
-const FALLBACK_COVER = 'https://www.jiosaavn.com/_i/3.0/artist-default-music.png'
 
 export default function App() {
   const searchInputRef = useRef(null)
@@ -94,7 +94,7 @@ export default function App() {
     const url = new URL(window.location.href)
     if (q) { url.searchParams.set('q', q); url.searchParams.set('type', type) }
     else { url.searchParams.delete('q'); url.searchParams.delete('type') }
-    window.history.replaceState({ ...window.history.state, saavnQuery: q, saavnType: type }, '', url.toString())
+    window.history.replaceState({ ...window.history.state, appQuery: q, appType: type }, '', url.toString())
   }, [])
 
   const fetchHome = useCallback(async (forceRefresh = false) => {
@@ -293,8 +293,8 @@ export default function App() {
       const artistNames = data.artists?.primary?.map((a) => a.name).join(', ') || data.artist || ''
 
       if (!fromHistory) {
-        window.history.replaceState({ ...window.history.state, saavnScrollY: window.scrollY }, '', window.location.href)
-        window.history.pushState({ ...window.history.state, saavnCollection: { id: data.id || id, type } }, '', window.location.href)
+        window.history.replaceState({ ...window.history.state, appScrollY: window.scrollY }, '', window.location.href)
+        window.history.pushState({ ...window.history.state, appCollection: { id: data.id || id, type } }, '', window.location.href)
       }
 
       setActiveCollection({
@@ -332,12 +332,12 @@ export default function App() {
 
   useEffect(() => {
     const onPop = (e) => {
-      const col = e.state?.saavnCollection
+      const col = e.state?.appCollection
       if (col) return openCollection(col.id, col.type, { fromHistory: true })
       setActiveCollection(null)
       setTracks([])
       setIsLoading(false)
-      requestAnimationFrame(() => window.scrollTo(0, Number(e.state?.saavnScrollY) || 0))
+      requestAnimationFrame(() => window.scrollTo(0, Number(e.state?.appScrollY) || 0))
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
@@ -504,9 +504,9 @@ export default function App() {
                 className="spotlight-art"
               />
               <div className="spotlight-meta">
-                <span className="spotlight-tag">Featured Playlist</span>
+                <span className="spotlight-tag">Featured</span>
                 <h1>{decodeHtmlEntities(spotlight.name || spotlight.title)}</h1>
-                <p>{decodeHtmlEntities(spotlight.subtitle || 'Latest curated hits ready to stream and download')}</p>
+                {spotlight.subtitle && <p>{decodeHtmlEntities(spotlight.subtitle)}</p>}
                 <div className="spotlight-actions">
                   <button
                     type="button"
@@ -592,7 +592,7 @@ export default function App() {
           <CollectionHero
             collection={activeCollection}
             onBack={() => {
-              if (window.history.state?.saavnCollection?.id === activeCollection.id) return window.history.back()
+              if (window.history.state?.appCollection?.id === activeCollection.id) return window.history.back()
               setActiveCollection(null)
               setTracks([])
               if (cachedCards.length) setCards(cachedCards)

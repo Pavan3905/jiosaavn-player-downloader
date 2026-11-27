@@ -8,7 +8,7 @@ serve({
     fetch: app.fetch,
     port
 }, (info) => {
-    console.log(`JioSaavn API Server running on http://localhost:${info.port}`);
+    console.log(`serein API running on http://localhost:${info.port}`);
     warmHomeCache();
 });
 

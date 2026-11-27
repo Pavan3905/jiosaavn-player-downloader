@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jiosaavn-pwa-v2';
+const CACHE_NAME = 'serein-pwa-v1';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

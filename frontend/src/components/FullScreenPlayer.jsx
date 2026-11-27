@@ -13,11 +13,9 @@ import {
   Disc3,
   FileText
 } from 'lucide-react'
-import { fetchLyricsCached } from '../utils/helpers.js'
+import { fetchLyricsCached, FALLBACK_COVER } from '../utils/helpers.js'
 import { useAudioTime } from '../utils/useAudioTime.js'
 import { SeekBar } from './SeekBar.jsx'
-
-const FALLBACK_COVER = 'https://www.jiosaavn.com/_i/3.0/artist-default-music.png'
 
 export function FullScreenPlayer({
   isOpen,

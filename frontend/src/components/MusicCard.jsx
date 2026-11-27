@@ -1,8 +1,6 @@
 import React, { memo } from 'react'
 import { Play, Pause, Download, Loader2 } from 'lucide-react'
-import { decodeHtmlEntities, formatDuration, prefetchCollection } from '../utils/helpers.js'
-
-const FALLBACK_COVER = 'https://www.jiosaavn.com/_i/3.0/artist-default-music.png'
+import { decodeHtmlEntities, formatDuration, prefetchCollection, FALLBACK_COVER } from '../utils/helpers.js'
 
 export const MusicCard = memo(function MusicCard({
   item,

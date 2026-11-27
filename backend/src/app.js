@@ -231,7 +231,7 @@ export class App {
         this.app.get('/', (c) => {
             return c.json({
                 success: true,
-                message: 'JioSaavn API backend is running',
+                message: 'serein API is running',
                 docs: '/docs',
                 openapi: '/swagger'
             });
@@ -259,34 +259,29 @@ export class App {
                 openapi: '3.1.0',
                 info: {
                     version: '1.0.0',
-                    title: 'JioSaavn API',
-                    description: `# Introduction 
-        \nJioSaavn API, accessible at [saavn.dev](https://saavn.dev), is an unofficial API that allows users to download high-quality songs from [JioSaavn](https://jiosaavn.com). 
-        It offers a fast, reliable, and easy-to-use API for developers. \n`
+                    title: 'serein API',
+                    description: 'Music streaming, search, lyrics, and download API.'
                 },
                 servers: [{ url: `${protocol}//${hostname}${port ? `:${port}` : ''}`, description: 'Current environment' }]
             };
         });
         this.app.get('/docs', apiReference({
-            pageTitle: 'JioSaavn API Documentation',
+            pageTitle: 'serein API',
             theme: 'deepSpace',
             isEditable: false,
             layout: 'modern',
             darkMode: true,
             metaData: {
-                applicationName: 'JioSaavn API',
-                author: 'Sumit Kolhe',
-                creator: 'Sumit Kolhe',
-                publisher: 'Sumit Kolhe',
-                robots: 'index, follow',
-                description: 'JioSaavn API is an unofficial wrapper written in TypeScript for jiosaavn.com providing programmatic access to a vast library of songs, albums, artists, playlists, and more.'
+                applicationName: 'serein API',
+                robots: 'noindex, nofollow',
+                description: 'Music streaming, search, lyrics, and download API.'
             },
             url: '/swagger'
         }));
     }
     initializeRouteFallback() {
         this.app.notFound((ctx) => {
-            return ctx.json({ success: false, message: 'route not found, check docs at https://saavn.dev/docs' }, 404);
+            return ctx.json({ success: false, message: 'Route not found' }, 404);
         });
     }
     initializeErrorHandler() {

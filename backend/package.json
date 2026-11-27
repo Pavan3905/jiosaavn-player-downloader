@@ -1,7 +1,7 @@
 {
-  "name": "jiosaavn-backend",
+  "name": "serein-api",
   "version": "1.0.0",
-  "description": "JioSaavn API backend in pure Node.js",
+  "description": "serein music API backend",
   "type": "module",
   "main": "src/server.js",
   "scripts": {

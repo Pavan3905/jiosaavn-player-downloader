@@ -1,8 +1,6 @@
 import React, { memo } from 'react'
 import { Play, Pause, Download, Loader2, ListPlus } from 'lucide-react'
-import { formatDuration } from '../utils/helpers.js'
-
-const FALLBACK_COVER = 'https://www.jiosaavn.com/_i/3.0/artist-default-music.png'
+import { formatDuration, FALLBACK_COVER } from '../utils/helpers.js'
 
 export const TrackRow = memo(function TrackRow({
   track,

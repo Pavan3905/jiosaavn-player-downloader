@@ -1,7 +1,6 @@
 import React from 'react'
 import { ArrowLeft, Play, Shuffle, Download, Loader2 } from 'lucide-react'
-
-const FALLBACK_COVER = 'https://www.jiosaavn.com/_i/3.0/artist-default-music.png'
+import { FALLBACK_COVER } from '../utils/helpers.js'
 
 export function CollectionHero({
   collection,
