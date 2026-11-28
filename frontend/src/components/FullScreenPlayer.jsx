@@ -242,19 +242,21 @@ export function FullScreenPlayer({
             </div>
           )}
 
-          <div className="fs-stage-meta">
-            <MarqueeText as="p" text={currentTrack.artist} className="fs-stage-artist" />
-            {currentTrack.album?.name && currentTrack.album.name !== 'Single' && (
-              <button
-                type="button"
-                className="fs-album-sublink"
-                onClick={() => { onClose(); onGoToAlbum?.(currentTrack.album) }}
-              >
-                <Disc3 size={12} />
-                <MarqueeText as="span" text={currentTrack.album.name} className="fs-album-marquee" />
-              </button>
-            )}
-          </div>
+          {tab === 'artwork' && (
+            <div className="fs-stage-meta">
+              <MarqueeText as="p" text={currentTrack.artist} className="fs-stage-artist" />
+              {currentTrack.album?.name && currentTrack.album.name !== 'Single' && (
+                <button
+                  type="button"
+                  className="fs-album-sublink"
+                  onClick={() => { onClose(); onGoToAlbum?.(currentTrack.album) }}
+                >
+                  <Disc3 size={12} />
+                  <MarqueeText as="span" text={currentTrack.album.name} className="fs-album-marquee" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="fs-footer">

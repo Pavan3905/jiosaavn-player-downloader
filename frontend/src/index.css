@@ -855,10 +855,11 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   .fs-stage {
     flex: 0 0 auto;
     justify-content: flex-start;
+    height: calc(min(74vw, 290px) + 68px);
     gap: 16px;
   }
   .fs-art-wrap { width: min(74vw, 290px); }
-  .fs-lyrics { height: min(46vh, 340px); padding: 34px 4px; }
+  .fs-lyrics { height: 100%; padding: 34px 4px; }
   .fs-stage-meta {
     display: flex;
     flex-direction: column;
