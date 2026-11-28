@@ -337,7 +337,7 @@ export function FullScreenPlayer({
             <button type="button" className="fs-btn" onClick={onPlayPrev} aria-label="Previous">
               <SkipBack size={22} />
             </button>
-            <button type="button" className={`fs-play ${isPlaying ? 'playing' : ''}`} onClick={onTogglePlayPause} aria-label={isPlaying ? 'Pause' : 'Play'}>
+            <button type="button" className={`fs-play ${isPlaying ? 'playing' : ''}`} onClick={() => { navigator.vibrate?.(6); onTogglePlayPause() }} aria-label={isPlaying ? 'Pause' : 'Play'}>
               {isBuffering ? <Loader2 size={24} className="spin" /> : isPlaying ? <Pause size={26} fill="currentColor" /> : <Play size={26} fill="currentColor" />}
             </button>
             <button type="button" className="fs-btn" onClick={onPlayNext} aria-label="Next">

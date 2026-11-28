@@ -152,7 +152,7 @@ export function Player({
           {isDownloading ? <Loader2 size={16} className="spin" /> : isDownloaded ? <Check size={16} /> : <Download size={16} />}
         </button>
 
-        <button type="button" className={`play-btn show-mobile-only ${isPlaying ? 'playing' : ''}`} onClick={onTogglePlayPause} aria-label={isPlaying ? 'Pause' : 'Play'}>
+        <button type="button" className={`play-btn show-mobile-only ${isPlaying ? 'playing' : ''}`} onClick={() => { navigator.vibrate?.(6); onTogglePlayPause() }} aria-label={isPlaying ? 'Pause' : 'Play'}>
           {isBuffering ? <Loader2 size={18} className="spin" /> : isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
         </button>
 

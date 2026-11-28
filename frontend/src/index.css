@@ -1,21 +1,21 @@
 :root {
   color-scheme: dark;
-  --bg: #09090b;
-  --surface: #121214;
-  --surface-2: #1a1a1e;
-  --surface-3: #242429;
-  --border: rgba(255, 255, 255, 0.075);
-  --border-strong: rgba(255, 255, 255, 0.14);
+  --bg: #070709;
+  --surface: #111114;
+  --surface-2: #19191d;
+  --surface-3: #222227;
+  --border: rgba(255, 255, 255, 0.05);
+  --border-strong: rgba(255, 255, 255, 0.11);
   --text: #f5f5f7;
   --text-2: #a1a1aa;
   --text-3: #71717a;
   --accent: #f4f4f5;
   --accent-ink: #09090b;
-  --accent-soft: rgba(255, 255, 255, 0.11);
+  --accent-soft: rgba(255, 255, 255, 0.1);
   --accent-text: #ffffff;
   --danger: #f43f5e;
-  --glass: rgba(14, 14, 17, 0.88);
-  --dock-bg: rgba(24, 24, 29, 0.94);
+  --glass: rgba(11, 11, 14, 0.84);
+  --dock-bg: rgba(22, 22, 27, 0.9);
   --fs-bg: #040406;
   --fs-surface: rgba(255, 255, 255, 0.09);
   --fs-surface-hover: rgba(255, 255, 255, 0.16);
@@ -33,12 +33,12 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #f7f7f8;
+  --bg: #f6f6f7;
   --surface: #ffffff;
-  --surface-2: #f0f0f3;
-  --surface-3: #e4e4e9;
-  --border: rgba(9, 9, 11, 0.075);
-  --border-strong: rgba(9, 9, 11, 0.15);
+  --surface-2: #ededf0;
+  --surface-3: #e3e3e8;
+  --border: rgba(9, 9, 11, 0.055);
+  --border-strong: rgba(9, 9, 11, 0.12);
   --text: #111114;
   --text-2: #52525b;
   --text-3: #71717a;
@@ -80,7 +80,7 @@ button {
   cursor: pointer;
   transition: background-color 220ms var(--ease-calm), color 220ms var(--ease-calm), border-color 220ms var(--ease-calm), transform 220ms var(--ease-calm), border-radius 300ms var(--ease-spring), opacity 200ms ease;
 }
-button:active:not(:disabled) { transform: scale(0.96); }
+button:active:not(:disabled) { transform: scale(0.94); }
 button:disabled { opacity: .5; cursor: not-allowed; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -94,8 +94,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   top: 0;
   z-index: 40;
   background: var(--glass);
-  backdrop-filter: blur(22px) saturate(150%);
-  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(26px) saturate(150%);
 }
 .topbar-inner {
   max-width: 1240px;
@@ -180,16 +179,16 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 
 .quick-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 28px; }
 .quick-pill {
-  padding: 7px 15px;
-  border-radius: 12px;
+  padding: 7px 16px;
+  border-radius: 999px;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   color: var(--text-2);
   font-size: 12px;
   font-weight: 600;
 }
 .quick-pill:hover { color: var(--text); background: var(--surface-2); }
-.quick-pill.active { background: var(--accent-soft); color: var(--accent-text); border-color: transparent; }
+.quick-pill.active { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 
 /* ASMR M3 Expressive Spotlight — Glossy Acrylic Sleeve Sheen */
 .spotlight {
@@ -405,15 +404,15 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 10px;
+  padding: 6px;
   border-radius: 20px;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: transparent;
+  border: 1px solid transparent;
   cursor: pointer;
-  transition: background-color 240ms var(--ease-calm), transform 240ms var(--ease-calm), border-color 240ms var(--ease-calm);
+  transition: background-color 260ms var(--ease-calm), transform 260ms var(--ease-calm);
 }
-.music-card:hover { background: var(--surface-2); transform: translateY(-3px); border-color: var(--border-strong); }
-.music-card.is-current { background: var(--accent-soft); border-color: transparent; }
+.music-card:hover { background: var(--surface); transform: translateY(-2px); }
+.music-card.is-current { background: var(--accent-soft); }
 .card-cover-wrap { position: relative; aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--surface-3); margin-bottom: 10px; }
 .card-cover-wrap.artist-avatar { border-radius: 50%; }
 .card-cover { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 380ms var(--ease-calm); }
@@ -841,9 +840,9 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 
   .kbd-hint, .row-queue-btn, .track-idx, .track-album, .track-duration, .shelf-controls { display: none; }
   .home-shelf-rail { margin: 0 -14px; padding: 4px 14px 8px; gap: 12px; }
-  .home-shelf-rail > .music-card { flex-basis: 142px; width: 142px; padding: 8px; border-radius: 18px; }
+  .home-shelf-rail > .music-card { flex-basis: 144px; width: 144px; padding: 4px; border-radius: 18px; }
   .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .card-grid .music-card { padding: 8px; border-radius: 18px; }
+  .card-grid .music-card { padding: 4px; border-radius: 18px; }
 
   .track-row, .track-row.no-album { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 8px 4px; }
   .track-actions { flex-shrink: 0; }
