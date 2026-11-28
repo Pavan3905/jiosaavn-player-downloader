@@ -1,6 +1,6 @@
 import React from 'react'
 import { ArrowLeft, Play, Shuffle, Download, Loader2 } from 'lucide-react'
-import { FALLBACK_COVER } from '../utils/helpers.js'
+import { FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
 
 export function CollectionHero({
   collection,
@@ -36,7 +36,7 @@ export function CollectionHero({
 
       <div className="collection-main">
         <div className={`collection-cover-box ${collection.type === 'artists' ? 'artist-circle' : ''}`}>
-          <img src={artwork} alt={collection.name} className="collection-art" />
+          <img src={artwork} alt={collection.name} className="collection-art" onError={handleImageError} />
         </div>
 
         <div className="collection-meta">

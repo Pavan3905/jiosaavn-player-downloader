@@ -1,4 +1,4 @@
-const CACHE_NAME = 'music-pwa-v1';
+const CACHE_NAME = 'music-pwa-v2';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -48,10 +48,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network first for API data
+  // Network first for API data with cache write-through for offline fallback
   if (url.pathname.startsWith('/api/')) {
     event.respondWith(
-      fetch(event.request).catch(() => caches.match(event.request))
+      fetch(event.request)
+        .then((networkRes) => {
+          if (networkRes && networkRes.status === 200 && event.request.method === 'GET') {
+            const resClone = networkRes.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, resClone));
+          }
+          return networkRes;
+        })
+        .catch(() => caches.match(event.request))
     );
     return;
   }

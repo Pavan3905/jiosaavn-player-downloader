@@ -15,7 +15,8 @@ import {
   decodeHtmlEntities,
   fetchCollectionCached,
   normalizeTrack,
-  FALLBACK_COVER
+  FALLBACK_COVER,
+  handleImageError
 } from './utils/helpers.js'
 import { downloadTrackWithMetadata } from './utils/audioTagger.js'
 
@@ -492,6 +493,7 @@ export default function App() {
                   src={(Array.isArray(spotlight.image) && spotlight.image.at(-1)?.url) || spotlight.image || FALLBACK_COVER}
                   alt={spotlight.name || spotlight.title}
                   className="spotlight-art"
+                  onError={handleImageError}
                 />
               </div>
               <div className="spotlight-meta">
@@ -628,6 +630,7 @@ export default function App() {
                       src={(Array.isArray(topResult.image) && topResult.image.at(-1)?.url) || topResult.image || FALLBACK_COVER}
                       alt={topResult.name}
                       className={`top-result-img ${topResult._kind === 'artists' ? 'round' : ''}`}
+                      onError={handleImageError}
                     />
                     <div className="top-result-title">{decodeHtmlEntities(topResult.name || topResult.title)}</div>
                     <div className="top-result-sub">
@@ -867,6 +870,8 @@ export default function App() {
         onToggleRepeat={player.toggleRepeat}
         onSeek={player.seek}
         onDownload={handleDownload}
+        onToggleQueue={() => setIsQueueOpen((v) => !v)}
+        queueCount={player.queue.length}
         onGoToAlbum={(album) => album?.id && openCollection(album.id, 'albums')}
         isDownloading={downloadingIds.has(player.currentTrack?.id)}
       />

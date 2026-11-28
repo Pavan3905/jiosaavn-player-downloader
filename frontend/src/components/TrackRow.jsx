@@ -1,6 +1,6 @@
 import React, { memo } from 'react'
 import { Play, Pause, Download, Loader2, ListPlus } from 'lucide-react'
-import { formatDuration, FALLBACK_COVER } from '../utils/helpers.js'
+import { formatDuration, FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
 
 export const TrackRow = memo(function TrackRow({
   track,
@@ -49,6 +49,7 @@ export const TrackRow = memo(function TrackRow({
           alt={`${track.name} artwork`}
           loading="lazy"
           decoding="async"
+          onError={handleImageError}
         />
         <div className="track-info">
           <div className="track-title">

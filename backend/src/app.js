@@ -23,7 +23,8 @@ const isAllowedMediaUrl = (value) => {
 
 const rateLimitMap = new Map();
 const RATE_LIMIT_WINDOW = 60 * 1000;
-const MAX_REQUESTS_PER_WINDOW = 120;
+const MAX_API_REQUESTS_PER_WINDOW = 120;
+const MAX_STREAM_REQUESTS_PER_WINDOW = 600;
 const MEDIA_REQUEST_TIMEOUT_MS = 15 * 1000;
 
 const fetchMedia = async (url, headers, requestSignal) => {
@@ -44,11 +45,14 @@ const fetchMedia = async (url, headers, requestSignal) => {
 };
 
 const rateLimiter = async (c, next) => {
-    const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 
-               c.req.header('x-real-ip') || 
+    const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ||
+               c.req.header('x-real-ip') ||
                'anonymous';
+    const isMediaStream = c.req.path === '/api/stream';
+    const bucketKey = isMediaStream ? `stream:${ip}` : `api:${ip}`;
+    const maxRequests = isMediaStream ? MAX_STREAM_REQUESTS_PER_WINDOW : MAX_API_REQUESTS_PER_WINDOW;
     const now = Date.now();
-    const clientData = rateLimitMap.get(ip) || { count: 0, resetTime: now + RATE_LIMIT_WINDOW };
+    const clientData = rateLimitMap.get(bucketKey) || { count: 0, resetTime: now + RATE_LIMIT_WINDOW };
 
     if (now > clientData.resetTime) {
         clientData.count = 1;
@@ -61,9 +65,9 @@ const rateLimiter = async (c, next) => {
         const firstKey = rateLimitMap.keys().next().value;
         rateLimitMap.delete(firstKey);
     }
-    rateLimitMap.set(ip, clientData);
+    rateLimitMap.set(bucketKey, clientData);
 
-    if (clientData.count > MAX_REQUESTS_PER_WINDOW) {
+    if (clientData.count > maxRequests) {
         c.header('Retry-After', '60');
         return c.json({ success: false, message: 'Too many requests. Please slow down.' }, 429);
     }

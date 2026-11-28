@@ -1,6 +1,6 @@
 import React, { memo } from 'react'
 import { Play, Pause, Download, Loader2 } from 'lucide-react'
-import { decodeHtmlEntities, formatDuration, prefetchCollection, FALLBACK_COVER } from '../utils/helpers.js'
+import { decodeHtmlEntities, formatDuration, prefetchCollection, FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
 
 export const MusicCard = memo(function MusicCard({
   item,
@@ -58,7 +58,7 @@ export const MusicCard = memo(function MusicCard({
       }}
     >
       <div className={`card-cover-wrap ${isArtist ? 'artist-avatar' : ''}`}>
-        <img className="card-cover" src={img} alt={`${title} cover`} loading="lazy" decoding="async" />
+        <img className="card-cover" src={img} alt={`${title} cover`} loading="lazy" decoding="async" onError={handleImageError} />
         {canQuickPlay && (
           <div className="card-hover-actions">
             {isSong && onQuickDownload ? (

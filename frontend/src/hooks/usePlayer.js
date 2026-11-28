@@ -410,6 +410,8 @@ export function usePlayer({ showToast }) {
       navigator.mediaSession.setActionHandler('pause', () => actionsRef.current.togglePlayPause())
       navigator.mediaSession.setActionHandler('previoustrack', () => actionsRef.current.playPrev())
       navigator.mediaSession.setActionHandler('nexttrack', () => actionsRef.current.playNext())
+      navigator.mediaSession.setActionHandler('seekbackward', (d) => actionsRef.current.seek(audioRef.current.currentTime - (d.seekOffset || 10)))
+      navigator.mediaSession.setActionHandler('seekforward', (d) => actionsRef.current.seek(audioRef.current.currentTime + (d.seekOffset || 10)))
       navigator.mediaSession.setActionHandler('seekto', (d) => d.seekTime !== undefined && actionsRef.current.seek(d.seekTime))
     } catch {}
   }, [])

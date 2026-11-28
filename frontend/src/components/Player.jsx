@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { SeekBar } from './SeekBar.jsx'
 import { useAudioTime } from '../utils/useAudioTime.js'
-import { FALLBACK_COVER } from '../utils/helpers.js'
+import { FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
 
 export function Player({
   audioRef,
@@ -82,7 +82,7 @@ export function Player({
         tabIndex={0}
         onKeyDown={(e) => e.key === 'Enter' && onOpenFullScreen?.()}
       >
-        <img className="player-cover" src={artwork} alt={currentTrack.name} />
+        <img className="player-cover" src={artwork} alt={currentTrack.name} onError={handleImageError} />
         <div className="player-meta">
           <div className="player-title">{currentTrack.name}</div>
           <button

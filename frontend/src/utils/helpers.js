@@ -1,5 +1,12 @@
 export const FALLBACK_COVER = '/icon-192.png'
 
+export function handleImageError(e) {
+  const img = e.currentTarget
+  if (!img || img.dataset.fallbackApplied) return
+  img.dataset.fallbackApplied = '1'
+  img.src = FALLBACK_COVER
+}
+
 export const API_BASE = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL)
   ? import.meta.env.VITE_API_BASE_URL.replace(/\/+$/, '')
   : ''

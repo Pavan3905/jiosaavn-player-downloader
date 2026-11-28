@@ -15,12 +15,17 @@ export function useAudioTime(audioRef, active = true) {
       })
     }
 
+    const onVisible = () => {
+      if (!document.hidden) sync()
+    }
+
     sync()
     audio.addEventListener('timeupdate', sync)
     audio.addEventListener('durationchange', sync)
     audio.addEventListener('loadedmetadata', sync)
     audio.addEventListener('seeked', sync)
     audio.addEventListener('emptied', sync)
+    document.addEventListener('visibilitychange', onVisible)
 
     return () => {
       audio.removeEventListener('timeupdate', sync)
@@ -28,6 +33,7 @@ export function useAudioTime(audioRef, active = true) {
       audio.removeEventListener('loadedmetadata', sync)
       audio.removeEventListener('seeked', sync)
       audio.removeEventListener('emptied', sync)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [audioRef, active])
 

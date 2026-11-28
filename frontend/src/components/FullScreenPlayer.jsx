@@ -11,9 +11,10 @@ import {
   Download,
   Loader2,
   Disc3,
-  FileText
+  FileText,
+  ListMusic
 } from 'lucide-react'
-import { fetchLyricsCached, FALLBACK_COVER } from '../utils/helpers.js'
+import { fetchLyricsCached, FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
 import { useAudioTime } from '../utils/useAudioTime.js'
 import { MarqueeText } from './MarqueeText.jsx'
 import { SeekBar } from './SeekBar.jsx'
@@ -35,6 +36,8 @@ export function FullScreenPlayer({
   onToggleRepeat,
   onSeek,
   onDownload,
+  onToggleQueue,
+  queueCount = 0,
   onGoToAlbum,
   isDownloading
 }) {
@@ -84,11 +87,19 @@ export function FullScreenPlayer({
 
   useEffect(() => {
     if (tab !== 'lyrics' || activeIdx < 0) return
-    const box = lyricsBoxRef.current
-    const el = activeLineRef.current
-    if (!box || !el) return
-    const targetTop = Math.max(0, el.offsetTop - box.clientHeight / 2 + el.clientHeight / 2)
-    box.scrollTo({ top: targetTop, behavior: 'smooth' })
+    const scrollToActive = (behavior = 'smooth') => {
+      const box = lyricsBoxRef.current
+      const el = activeLineRef.current
+      if (!box || !el) return
+      const targetTop = Math.max(0, el.offsetTop - box.clientHeight / 2 + el.clientHeight / 2)
+      box.scrollTo({ top: targetTop, behavior })
+    }
+    scrollToActive('smooth')
+    const onVisible = () => {
+      if (!document.hidden) scrollToActive('auto')
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
   }, [tab, activeIdx])
 
   if (!isOpen || !currentTrack) return null
@@ -115,7 +126,14 @@ export function FullScreenPlayer({
         const t = e.changedTouches[0]
         const dy = t.clientY - touchRef.current.y
         const dx = t.clientX - touchRef.current.x
-        if (dy > 45 && Math.abs(dy) > Math.abs(dx) && Date.now() - touchRef.current.t < 800) onClose()
+        const elapsed = Date.now() - touchRef.current.t
+        if (elapsed >= 800) return
+        if (dy > 45 && Math.abs(dy) > Math.abs(dx)) {
+          onClose()
+        } else if (tab === 'artwork' && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          if (dx < 0) onPlayNext?.()
+          else onPlayPrev?.()
+        }
       }}
     >
       <div className="fs-glow" style={{ backgroundImage: `url(${artwork})` }} aria-hidden="true" />
@@ -148,16 +166,29 @@ export function FullScreenPlayer({
             </button>
           </div>
 
-          <button
-            type="button"
-            className="fs-btn"
-            onClick={() => onDownload(currentTrack)}
-            disabled={isDownloading}
-            title="Download M4A"
-            aria-label="Download song"
-          >
-            {isDownloading ? <Loader2 size={18} className="spin" /> : <Download size={18} />}
-          </button>
+          <div className="fs-head-actions">
+            {onToggleQueue && (
+              <button
+                type="button"
+                className="fs-btn"
+                onClick={onToggleQueue}
+                title={`Queue (${queueCount})`}
+                aria-label={`Open queue (${queueCount})`}
+              >
+                <ListMusic size={18} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="fs-btn"
+              onClick={() => onDownload(currentTrack)}
+              disabled={isDownloading}
+              title="Download M4A"
+              aria-label="Download song"
+            >
+              {isDownloading ? <Loader2 size={18} className="spin" /> : <Download size={18} />}
+            </button>
+          </div>
         </header>
 
         <div className="fs-meta">
@@ -207,7 +238,7 @@ export function FullScreenPlayer({
             </div>
           ) : (
             <div className="fs-art-wrap">
-              <img src={artwork} alt={currentTrack.name} className={`fs-art ${isPlaying ? 'playing' : ''}`} />
+              <img src={artwork} alt={currentTrack.name} className={`fs-art ${isPlaying ? 'playing' : ''}`} onError={handleImageError} />
             </div>
           )}
 

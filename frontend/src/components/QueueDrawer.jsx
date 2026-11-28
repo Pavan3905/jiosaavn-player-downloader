@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react'
 import { X, Trash2, Play, Pause, ListMusic } from 'lucide-react'
-import { formatDuration, FALLBACK_COVER } from '../utils/helpers.js'
+import { formatDuration, FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
 
 export function QueueDrawer({
   isOpen,
@@ -93,6 +93,7 @@ export function QueueDrawer({
                         alt=""
                         className="queue-item-thumb"
                         loading="lazy"
+                        onError={handleImageError}
                       />
                       <span className="queue-item-play-badge">
                         {isCurrent && isPlaying ? (

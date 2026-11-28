@@ -9,6 +9,7 @@
     "dev": "node backend/src/server.js",
     "build:frontend": "npm --prefix frontend run build",
     "build": "npm --prefix frontend run build",
+    "test": "node --test backend/test/*.test.js",
     "start": "node backend/src/server.js"
   },
   "engines": {
