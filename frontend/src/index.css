@@ -191,15 +191,84 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .quick-pill:hover { color: var(--text); background: var(--surface-2); }
 .quick-pill.active { background: var(--accent-soft); color: var(--accent-text); border-color: transparent; }
 
-/* ASMR M3 Expressive Spotlight */
+/* ASMR M3 Expressive Spotlight — Glossy Acrylic Sleeve Sheen */
 .spotlight {
   position: relative;
   overflow: hidden;
   border-radius: 28px;
-  border: 1px solid var(--border);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   background: var(--surface);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04),
+    0 22px 50px rgba(0, 0, 0, 0.34);
   margin-bottom: 22px;
   cursor: pointer;
+  transition: transform 320ms var(--ease-calm), border-color 320ms var(--ease-calm), box-shadow 320ms var(--ease-calm);
+}
+.spotlight:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+[data-theme="light"] .spotlight {
+  border-color: rgba(17, 17, 20, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1px 0 rgba(17, 17, 20, 0.04),
+    0 18px 42px rgba(17, 17, 20, 0.08);
+}
+.spotlight::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.09) 0%,
+    rgba(255, 255, 255, 0.02) 32%,
+    transparent 55%,
+    rgba(255, 255, 255, 0.04) 100%
+  );
+  pointer-events: none;
+}
+.spotlight::after {
+  content: '';
+  position: absolute;
+  top: -35%;
+  bottom: -35%;
+  left: -65%;
+  width: 55%;
+  z-index: 2;
+  background: linear-gradient(
+    108deg,
+    transparent 0%,
+    transparent 26%,
+    rgba(255, 255, 255, 0.04) 40%,
+    rgba(255, 255, 255, 0.14) 50%,
+    rgba(255, 255, 255, 0.04) 60%,
+    transparent 74%,
+    transparent 100%
+  );
+  transform: translate3d(-10%, 0, 0) skewX(-16deg);
+  animation: plasticCardSheen 7.5s var(--ease-calm) infinite;
+  pointer-events: none;
+}
+[data-theme="light"] .spotlight::after {
+  background: linear-gradient(
+    108deg,
+    transparent 0%,
+    transparent 26%,
+    rgba(255, 255, 255, 0.18) 40%,
+    rgba(255, 255, 255, 0.62) 50%,
+    rgba(255, 255, 255, 0.18) 60%,
+    transparent 74%,
+    transparent 100%
+  );
+}
+@keyframes plasticCardSheen {
+  0%, 14% { transform: translate3d(-20%, 0, 0) skewX(-16deg); }
+  52% { transform: translate3d(340%, 0, 0) skewX(-16deg); }
+  52.01%, 100% { transform: translate3d(340%, 0, 0) skewX(-16deg); }
 }
 .spotlight-bg {
   position: absolute;
@@ -207,16 +276,16 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   width: calc(100% + 80px);
   height: calc(100% + 80px);
   object-fit: cover;
-  filter: blur(70px) saturate(135%) brightness(.42);
-  opacity: .55;
+  filter: blur(70px) saturate(140%) brightness(.44);
+  opacity: .58;
   pointer-events: none;
 }
-[data-theme="light"] .spotlight-bg { opacity: .2; filter: blur(65px) saturate(125%); }
+[data-theme="light"] .spotlight-bg { opacity: .22; filter: blur(65px) saturate(125%); }
 .spotlight-refresh {
   position: absolute;
   top: 16px;
   right: 16px;
-  z-index: 2;
+  z-index: 4;
   width: 36px;
   height: 36px;
   border-radius: 12px;
@@ -228,10 +297,58 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   place-items: center;
 }
 .spotlight-refresh:hover { color: var(--text); background: var(--surface-2); }
-.spotlight-inner { position: relative; z-index: 1; display: flex; align-items: center; gap: 24px; padding: 24px; }
-.spotlight-art { width: 132px; height: 132px; border-radius: 20px; object-fit: cover; flex-shrink: 0; box-shadow: 0 18px 40px rgba(0, 0, 0, .28); }
+.spotlight-inner { position: relative; z-index: 3; display: flex; align-items: center; gap: 24px; padding: 24px; }
+.spotlight-art-frame {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  border-radius: 20px;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 18px 40px rgba(0, 0, 0, .34);
+  transition: transform 380ms var(--ease-calm);
+}
+.spotlight:hover .spotlight-art-frame { transform: scale(1.025) rotate(-0.8deg); }
+.spotlight-art-frame::after {
+  content: '';
+  position: absolute;
+  inset: -20% -110%;
+  background: linear-gradient(
+    112deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.14) 46%,
+    rgba(255, 255, 255, 0.42) 50%,
+    rgba(255, 255, 255, 0.1) 54%,
+    transparent 65%
+  );
+  transform: translate3d(-45%, 0, 0);
+  animation: sleeveGlint 7.5s var(--ease-calm) infinite;
+  pointer-events: none;
+}
+@keyframes sleeveGlint {
+  0%, 10% { transform: translate3d(-45%, 0, 0); }
+  48% { transform: translate3d(65%, 0, 0); }
+  48.01%, 100% { transform: translate3d(65%, 0, 0); }
+}
+.spotlight-art { width: 100%; height: 100%; object-fit: cover; display: block; }
 .spotlight-meta { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.spotlight-tag { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--accent); }
+.spotlight-tag {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--fs-surface);
+  border: 1px solid var(--fs-border);
+  backdrop-filter: blur(8px);
+  font-size: 10px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  color: var(--accent);
+}
 .spotlight-meta h1 { font-size: clamp(20px, 2.8vw, 30px); font-weight: 750; letter-spacing: -.03em; line-height: 1.15; }
 .spotlight-meta p { font-size: 13px; color: var(--text-2); max-width: 520px; }
 .spotlight-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
@@ -651,8 +768,9 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   .container.with-player { padding-bottom: 132px; }
   .spotlight { margin-bottom: 18px; border-radius: 24px; }
   .spotlight-inner { flex-direction: column; text-align: center; align-items: center; gap: 14px; padding: 22px 16px 20px; }
-  .spotlight-art { width: 156px; height: 156px; border-radius: 18px; }
+  .spotlight-art-frame { width: 156px; height: 156px; border-radius: 20px; }
   .spotlight-meta { align-items: center; max-width: 100%; }
+  .spotlight-tag { align-self: center; }
   .spotlight-meta h1 { font-size: 20px; overflow-wrap: anywhere; }
   .spotlight-meta p { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; font-size: 12.5px; }
   .spotlight-actions { justify-content: center; margin-top: 4px; }

@@ -487,11 +487,13 @@ export default function App() {
               <RefreshCw size={15} className={isRefreshingHome ? 'spin' : ''} />
             </button>
             <div className="spotlight-inner">
-              <img
-                src={(Array.isArray(spotlight.image) && spotlight.image.at(-1)?.url) || spotlight.image || FALLBACK_COVER}
-                alt={spotlight.name || spotlight.title}
-                className="spotlight-art"
-              />
+              <div className="spotlight-art-frame">
+                <img
+                  src={(Array.isArray(spotlight.image) && spotlight.image.at(-1)?.url) || spotlight.image || FALLBACK_COVER}
+                  alt={spotlight.name || spotlight.title}
+                  className="spotlight-art"
+                />
+              </div>
               <div className="spotlight-meta">
                 <span className="spotlight-tag">Featured</span>
                 <h1>{decodeHtmlEntities(spotlight.name || spotlight.title)}</h1>
