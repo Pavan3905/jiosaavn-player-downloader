@@ -35,6 +35,8 @@ export function Header({
           )}
           <input
             ref={searchInputRef}
+            id="search-query"
+            name="q"
             type="search"
             className="search-input"
             placeholder="Search songs, albums, artists, playlists..."

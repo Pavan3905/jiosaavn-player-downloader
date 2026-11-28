@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Loader2, Play, RefreshCw, ArrowUpRight, ArrowLeft, Heart, Plus, ListMusic } from 'lucide-react'
+import { Loader2, Play, RefreshCw, ArrowUpRight, ArrowLeft, Heart, Plus, ListMusic, Music2 } from 'lucide-react'
 import { Header } from './components/Header.jsx'
 import { TrackRow } from './components/TrackRow.jsx'
 import { MusicCard } from './components/MusicCard.jsx'
@@ -10,6 +10,8 @@ import { CollectionHero } from './components/CollectionHero.jsx'
 import { QueueDrawer } from './components/QueueDrawer.jsx'
 import { AccountModal } from './components/AccountModal.jsx'
 import { PlaylistModal } from './components/PlaylistModal.jsx'
+import { LandingPage } from './components/LandingPage.jsx'
+import { AuthView } from './components/AuthView.jsx'
 import { Toast } from './components/Toast.jsx'
 import { usePlayer } from './hooks/usePlayer.js'
 import { useAuthLibrary } from './hooks/useAuthLibrary.js'
@@ -95,10 +97,12 @@ export default function App() {
   const [isQueueOpen, setIsQueueOpen] = useState(false)
   const [isAccountOpen, setIsAccountOpen] = useState(false)
   const [playlistModal, setPlaylistModal] = useState({ open: false, track: null })
+  const [authScreen, setAuthScreen] = useState(null)
+  const bootedForUidRef = useRef('')
 
   const library = useAuthLibrary({
     showToast,
-    onRequireAuth: () => setIsAccountOpen(true)
+    onRequireAuth: () => setAuthScreen('signin')
   })
 
   useEffect(() => {
@@ -540,13 +544,37 @@ export default function App() {
     fetchHome(false)
   }
 
+  const bootActionsRef = useRef({ runSearch, fetchHome, initQ, initType })
+  bootActionsRef.current = { runSearch, fetchHome, initQ, initType }
+
   useEffect(() => {
-    if (initQ.trim()) runSearch(initQ, 0, false, initType)
-    else fetchHome(false)
-  }, [])
+    if (!library.authReady) return
+    const uid = library.user?.uid || ''
+    if (!uid) {
+      if (bootedForUidRef.current) {
+        bootedForUidRef.current = ''
+        player.audioRef.current?.pause()
+        setIsFullScreen(false)
+        setIsQueueOpen(false)
+        setIsAccountOpen(false)
+        setPlaylistModal((p) => (p.open || p.track ? { open: false, track: null } : p))
+        setActiveCollection(null)
+      }
+      return
+    }
+    setAuthScreen((s) => (s ? null : s))
+    if (bootedForUidRef.current === uid) return
+    bootedForUidRef.current = uid
+    if (bootActionsRef.current.initQ.trim()) {
+      bootActionsRef.current.runSearch(bootActionsRef.current.initQ, 0, false, bootActionsRef.current.initType)
+    } else {
+      bootActionsRef.current.fetchHome(false)
+    }
+  }, [library.authReady, library.user?.uid])
 
   useEffect(() => {
     const onKey = (e) => {
+      if (!library.user) return
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
       if (e.code === 'Space') { e.preventDefault(); player.togglePlayPause() }
       else if (e.key === '/') { e.preventDefault(); searchInputRef.current?.focus() }
@@ -613,6 +641,44 @@ export default function App() {
   const topResult = overview?.topResult || null
 
   const overviewEmpty = overview && !overview.songs.length && !overview.albums.length && !overview.artists.length && !overview.playlists.length
+
+  if (!library.authReady) {
+    return (
+      <div className="auth-boot" aria-busy="true" aria-label="Loading">
+        <div className="auth-boot-orb">
+          <Music2 size={24} />
+        </div>
+        <Toast message={toast.message} isError={toast.isError} isVisible={toast.isVisible} />
+      </div>
+    )
+  }
+
+  if (!library.user) {
+    return (
+      <>
+        {authScreen ? (
+          <AuthView
+            initialMode={authScreen}
+            theme={theme}
+            onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            isConfigured={library.isConfigured}
+            onBack={() => setAuthScreen(null)}
+            onSignInGoogle={library.signInWithGoogle}
+            onSignInEmail={library.signInWithEmail}
+            onSignUpEmail={library.signUpWithEmail}
+            onResetPassword={library.resetPassword}
+          />
+        ) : (
+          <LandingPage
+            theme={theme}
+            onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            onOpenAuth={(mode) => setAuthScreen(mode)}
+          />
+        )}
+        <Toast message={toast.message} isError={toast.isError} isVisible={toast.isVisible} />
+      </>
+    )
+  }
 
   return (
     <div className="shell">

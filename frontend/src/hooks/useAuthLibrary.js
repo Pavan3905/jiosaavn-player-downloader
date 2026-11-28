@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   createUserWithEmailAndPassword,
   onIdTokenChanged,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -136,6 +137,12 @@ export function useAuthLibrary({ showToast, onRequireAuth }) {
     showToast('Signed out')
   }, [showToast])
 
+  const resetPassword = useCallback(async (email) => {
+    if (!auth) throw new Error('Firebase is not configured yet')
+    await sendPasswordResetEmail(auth, email.trim())
+    showToast('Password reset link sent to your email')
+  }, [showToast])
+
   const ensureSignedIn = useCallback(() => {
     if (!user) {
       onRequireAuth?.()
@@ -266,6 +273,7 @@ export function useAuthLibrary({ showToast, onRequireAuth }) {
     signInWithEmail,
     signUpWithEmail,
     signOutUser,
+    resetPassword,
     ensureSignedIn,
     toggleLike,
     createPlaylist,
