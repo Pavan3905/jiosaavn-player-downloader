@@ -992,7 +992,6 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   font-weight: 600;
   color: var(--text-2);
 }
-.btn-sheet-primary,
 .btn-sheet-secondary {
   height: 42px;
   padding: 0 16px;
@@ -1003,12 +1002,6 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   gap: 8px;
   font-size: 13px;
   font-weight: 650;
-}
-.btn-sheet-primary {
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-.btn-sheet-secondary {
   background: var(--surface-2);
   border: 1px solid var(--border);
   color: var(--text);
@@ -1025,25 +1018,6 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   display: grid;
   place-items: center;
   flex-shrink: 0;
-}
-.sheet-divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--text-3);
-  font-size: 11.5px;
-}
-.sheet-divider::before,
-.sheet-divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--border);
-}
-.sheet-form {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
 }
 .sheet-inline-create {
   display: flex;
@@ -1063,20 +1037,6 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 }
 .sheet-input:focus {
   border-color: var(--accent);
-}
-.sheet-error {
-  font-size: 12px;
-  color: var(--danger);
-}
-.sheet-switch {
-  align-self: center;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-2);
-  padding: 4px 8px;
-}
-.sheet-switch:hover {
-  color: var(--text);
 }
 .sheet-track-preview {
   display: flex;

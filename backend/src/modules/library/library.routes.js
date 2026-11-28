@@ -256,7 +256,7 @@ export const createLibraryRoutes = () => {
                     playlistId,
                     userId: user.uid,
                     trackId: track.id,
-                    order: playlist.trackCount || 0,
+                    order: now.getTime(),
                     addedAt: now
                 },
                 $set: { track }

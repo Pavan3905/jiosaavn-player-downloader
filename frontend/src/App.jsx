@@ -1280,13 +1280,9 @@ export default function App() {
       <AccountModal
         isOpen={isAccountOpen}
         onClose={() => setIsAccountOpen(false)}
-        isConfigured={library.isConfigured}
         user={library.user}
         likesCount={library.likes.length}
         playlistsCount={library.playlists.length}
-        onSignInGoogle={library.signInWithGoogle}
-        onSignInEmail={library.signInWithEmail}
-        onSignUpEmail={library.signUpWithEmail}
         onSignOut={library.signOutUser}
       />
 

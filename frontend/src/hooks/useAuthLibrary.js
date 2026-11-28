@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   createUserWithEmailAndPassword,
   onIdTokenChanged,
@@ -38,13 +38,11 @@ export function useAuthLibrary({ showToast, onRequireAuth }) {
   const [libraryLoading, setLibraryLoading] = useState(false)
   const [likes, setLikes] = useState([])
   const [playlists, setPlaylists] = useState([])
-  const tokenRef = useRef('')
 
   const authFetch = useCallback(async (endpoint, options = {}) => {
     const activeUser = auth?.currentUser
     if (!activeUser) throw new Error('Sign in required')
     const freshToken = await activeUser.getIdToken()
-    tokenRef.current = freshToken
     const res = await fetch(apiUrl(endpoint), {
       ...options,
       headers: {
@@ -91,7 +89,6 @@ export function useAuthLibrary({ showToast, onRequireAuth }) {
         displayName: nextUser.displayName || '',
         photoURL: nextUser.photoURL || ''
       } : null)
-      tokenRef.current = nextUser ? await nextUser.getIdToken().catch(() => '') : ''
       setAuthReady(true)
       if (nextUser) {
         refreshLibrary()
@@ -184,71 +181,96 @@ export function useAuthLibrary({ showToast, onRequireAuth }) {
     if (!ensureSignedIn()) return null
     const cleanName = (name || '').trim()
     if (!cleanName) return null
-    const json = await authFetch('/api/me/playlists', {
-      method: 'POST',
-      body: JSON.stringify({
-        name: cleanName,
-        ...(initialTrack?.id ? { track: toTrackPayload(initialTrack) } : {})
+    try {
+      const json = await authFetch('/api/me/playlists', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: cleanName,
+          ...(initialTrack?.id ? { track: toTrackPayload(initialTrack) } : {})
+        })
       })
-    })
-    const created = json.data
-    if (created) {
-      setPlaylists((prev) => [created, ...prev])
-      showToast(initialTrack ? `Created “${created.name}” & added song` : `Created “${created.name}”`)
+      const created = json.data
+      if (created) {
+        setPlaylists((prev) => [created, ...prev])
+        showToast(initialTrack ? `Created “${created.name}” & added song` : `Created “${created.name}”`)
+      }
+      return created
+    } catch (err) {
+      showToast(err.message || 'Could not create playlist', true)
+      return null
     }
-    return created
   }, [authFetch, ensureSignedIn, showToast])
 
   const renamePlaylist = useCallback(async (playlistId, name) => {
     if (!ensureSignedIn()) return null
     const cleanName = (name || '').trim()
     if (!cleanName) return null
-    const json = await authFetch(`/api/me/playlists/${encodeURIComponent(playlistId)}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ name: cleanName })
-    })
-    const updated = json.data
-    if (updated) {
-      setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? updated : p)))
-      showToast(`Renamed to “${updated.name}”`)
+    try {
+      const json = await authFetch(`/api/me/playlists/${encodeURIComponent(playlistId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name: cleanName })
+      })
+      const updated = json.data
+      if (updated) {
+        setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? updated : p)))
+        showToast(`Renamed to “${updated.name}”`)
+      }
+      return updated
+    } catch (err) {
+      showToast(err.message || 'Could not rename playlist', true)
+      return null
     }
-    return updated
   }, [authFetch, ensureSignedIn, showToast])
 
   const deletePlaylist = useCallback(async (playlistId) => {
     if (!ensureSignedIn()) return false
-    await authFetch(`/api/me/playlists/${encodeURIComponent(playlistId)}`, { method: 'DELETE' })
-    setPlaylists((prev) => prev.filter((p) => p.id !== playlistId))
-    showToast('Playlist deleted')
-    return true
+    try {
+      await authFetch(`/api/me/playlists/${encodeURIComponent(playlistId)}`, { method: 'DELETE' })
+      setPlaylists((prev) => prev.filter((p) => p.id !== playlistId))
+      showToast('Playlist deleted')
+      return true
+    } catch (err) {
+      showToast(err.message || 'Could not delete playlist', true)
+      return false
+    }
   }, [authFetch, ensureSignedIn, showToast])
 
   const addTrackToPlaylist = useCallback(async (playlistId, track) => {
     if (!track?.id || !ensureSignedIn()) return null
-    const json = await authFetch(`/api/me/playlists/${encodeURIComponent(playlistId)}/tracks`, {
-      method: 'POST',
-      body: JSON.stringify({ track: toTrackPayload(track) })
-    })
-    const updated = json.data
-    if (updated) {
-      setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? updated : p)))
-      showToast(`Added “${track.name}” to “${updated.name}”`)
+    try {
+      const json = await authFetch(`/api/me/playlists/${encodeURIComponent(playlistId)}/tracks`, {
+        method: 'POST',
+        body: JSON.stringify({ track: toTrackPayload(track) })
+      })
+      const updated = json.data
+      if (updated) {
+        setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? updated : p)))
+        showToast(`Added “${track.name}” to “${updated.name}”`)
+      }
+      return updated
+    } catch (err) {
+      showToast(err.message || 'Could not add song to playlist', true)
+      return null
     }
-    return updated
   }, [authFetch, ensureSignedIn, showToast])
 
   const removeTrackFromPlaylist = useCallback(async (playlistId, trackId) => {
     if (!ensureSignedIn()) return null
-    const json = await authFetch(
-      `/api/me/playlists/${encodeURIComponent(playlistId)}/tracks/${encodeURIComponent(trackId)}`,
-      { method: 'DELETE' }
-    )
-    const updated = json.data
-    if (updated) {
-      setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? updated : p)))
-      showToast('Removed from playlist')
+    try {
+      const json = await authFetch(
+        `/api/me/playlists/${encodeURIComponent(playlistId)}/tracks/${encodeURIComponent(trackId)}`,
+        { method: 'DELETE' }
+      )
+      const updated = json.data
+      if (updated) {
+        setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? updated : p)))
+        showToast('Removed from playlist')
+      }
+      return updated
+    } catch (err) {
+      showToast(err.message || 'Could not remove song from playlist', true)
+      return null
     }
-    return updated
   }, [authFetch, ensureSignedIn, showToast])
 
   const fetchCustomPlaylist = useCallback(async (playlistId) => {

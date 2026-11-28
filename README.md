@@ -6,8 +6,8 @@ Minimal ASMR / Material 3 music player and M4A downloader with synced lyrics, em
 
 ## Architecture
 
-- **Backend (`/backend`)**: Node.js ES Modules Hono API with OpenAPI docs (`/docs`, `/swagger`), HTTP `206` byte-range streaming proxy (`/api/stream`), download proxy (`/api/download`), cached `/api/home` feed, intelligent `/api/search/overview` ranking, and synced lyrics fallback.
-- **Frontend (`/frontend`)**: React + Vite SPA/PWA featuring monochrome light/dark theming, responsive mobile-first player & full-screen backdrop lyrics view, horizontal marquee titles, worker-based MP4 tagging (`.m4a` + embedded cover art + LRC lyrics), and background `MediaSession` controls.
+- **Backend (`/backend`)**: Node.js ES Modules Hono API with OpenAPI docs (`/docs`, `/swagger`), HTTP `206` byte-range streaming proxy (`/api/stream`), download proxy (`/api/download`), cached `/api/home` feed, intelligent `/api/search/overview` ranking, synced lyrics fallback, and Firebase-authenticated MongoDB library endpoints (`/api/me/*`).
+- **Frontend (`/frontend`)**: React + Vite SPA/PWA featuring monochrome light/dark theming, minimalist ASMR landing & responsive auth flow (Firebase Google + Email/Password + password reset), personal Liked Songs & custom playlists, synced lyrics view, worker-based MP4 tagging (`.m4a` + embedded cover art + LRC lyrics), and `MediaSession` controls.
 - **Deployment (`vercel.json`)**: Pre-configured for unified Vercel deployment (`/api/*` -> Node serverless backend, `/*` -> Vite frontend).
 
 ---
@@ -15,16 +15,21 @@ Minimal ASMR / Material 3 music player and M4A downloader with synced lyrics, em
 ## Running Locally
 
 ```bash
-# Install root/backend and frontend dependencies
+# 1. Configure environment variables
+cp .env.example .env
+
+# 2. Install dependencies
 npm install
 npm --prefix frontend install
 
-# Start backend on http://localhost:3000
+# 3. Start backend on http://localhost:3000
 npm run dev
 
-# Start frontend dev server on http://localhost:5173 (in a second terminal)
+# 4. Start frontend dev server on http://localhost:5173 (in a second terminal)
 npm run dev:frontend
 ```
+
+Enable **Google** and **Email/Password** in Firebase Authentication -> Sign-in method, and provide `MONGODB_URI`, `MONGODB_DB`, `FIREBASE_PROJECT_ID`, and `VITE_FIREBASE_*` in `.env` (or Vercel project settings).
 
 ## Scripts
 

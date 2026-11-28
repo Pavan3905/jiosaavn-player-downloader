@@ -31,9 +31,7 @@ export function CollectionHero({
       ? 'Artist'
       : collection.type === 'liked'
         ? 'Collection'
-        : collection.isCustom
-          ? 'Playlist'
-          : 'Playlist'
+        : 'Playlist'
 
   const metaParts = [
     kindLabel,
