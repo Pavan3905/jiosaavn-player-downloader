@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react'
-import { X, Trash2, Play, Pause, ListMusic, Moon } from 'lucide-react'
+import { X, Trash2, Play, Pause, ListMusic, Moon, Share2 } from 'lucide-react'
 import { formatDuration, FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
 
 const SLEEP_OPTIONS = [
@@ -14,10 +14,12 @@ export function QueueDrawer({
   onClose,
   queue,
   currentIndex,
+  currentTrack = null,
   isPlaying,
   onSelectTrack,
   onRemoveTrack,
   onClearUpcoming,
+  onShareTrack,
   sleepTimerMode = null,
   sleepRemainingSec = 0,
   onSetSleepTimer
@@ -56,6 +58,17 @@ export function QueueDrawer({
           </div>
 
           <div className="drawer-header-actions">
+            {currentTrack && onShareTrack && (
+              <button
+                type="button"
+                className="drawer-close-btn"
+                onClick={() => onShareTrack(currentTrack)}
+                title="Share current track"
+                aria-label="Share current track"
+              >
+                <Share2 size={16} />
+              </button>
+            )}
             {hasUpcoming && (
               <button
                 type="button"

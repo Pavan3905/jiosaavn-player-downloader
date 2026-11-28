@@ -19,6 +19,7 @@ function buildWavePath(width, amplitude) {
 export function SeekBar({ currentTime, duration, isPlaying = false, onSeek, className = '' }) {
   const barRef = useRef(null)
   const draggingRef = useRef(false)
+  const [isDragging, setIsDragging] = useState(false)
   const [hover, setHover] = useState(null)
 
   const calcPct = (clientX) => {
@@ -30,6 +31,7 @@ export function SeekBar({ currentTime, duration, isPlaying = false, onSeek, clas
   const handlePointerDown = (e) => {
     if (!duration) return
     draggingRef.current = true
+    setIsDragging(true)
     onSeek(calcPct(e.clientX) * duration)
     e.currentTarget.setPointerCapture?.(e.pointerId)
   }
@@ -48,6 +50,8 @@ export function SeekBar({ currentTime, duration, isPlaying = false, onSeek, clas
   const handlePointerUp = (e) => {
     if (!draggingRef.current) return
     draggingRef.current = false
+    setIsDragging(false)
+    setHover(null)
     try { e.currentTarget.releasePointerCapture?.(e.pointerId) } catch {}
   }
 
@@ -67,7 +71,7 @@ export function SeekBar({ currentTime, duration, isPlaying = false, onSeek, clas
       <span className="time-code">{formatDuration(currentTime)}</span>
       <div
         ref={barRef}
-        className={`seek-track ${isPlaying ? 'is-playing' : ''}`}
+        className={`seek-track ${isPlaying ? 'is-playing' : ''} ${isDragging ? 'is-dragging' : ''}`}
         role="slider"
         tabIndex={0}
         aria-label="Seek track position"

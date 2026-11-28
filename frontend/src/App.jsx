@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Loader2, Play, RefreshCw, ArrowUpRight } from 'lucide-react'
+import { Loader2, Play, RefreshCw, ArrowUpRight, ArrowLeft } from 'lucide-react'
 import { Header } from './components/Header.jsx'
 import { TrackRow } from './components/TrackRow.jsx'
 import { MusicCard } from './components/MusicCard.jsx'
@@ -84,7 +84,9 @@ export default function App() {
   const [isSearching, setIsSearching] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [downloadingIds, setDownloadingIds] = useState(() => new Set())
+  const [downloadedIds, setDownloadedIds] = useState(() => new Set())
   const [isDownloadingAll, setIsDownloadingAll] = useState(false)
+  const [showStickyBack, setShowStickyBack] = useState(false)
   const [isFullScreen, setIsFullScreen] = useState(false)
   const [fsTab, setFsTab] = useState('artwork')
   const [isQueueOpen, setIsQueueOpen] = useState(false)
@@ -93,6 +95,17 @@ export default function App() {
     document.body.style.overflow = (isFullScreen || isQueueOpen) ? 'hidden' : ''
     return () => { document.body.style.overflow = '' }
   }, [isFullScreen, isQueueOpen])
+
+  useEffect(() => {
+    if (!activeCollection) {
+      setShowStickyBack(false)
+      return undefined
+    }
+    const onScroll = () => setShowStickyBack(window.scrollY > 150)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [activeCollection])
 
   const syncUrl = useCallback((q, type) => {
     const url = new URL(window.location.href)
@@ -359,6 +372,7 @@ export default function App() {
         (stage) => showToast(`${track.name}: ${stage}`),
         '320kbps'
       )
+      setDownloadedIds((p) => new Set(p).add(track.id))
       showToast(`✓ Saved “${track.name}”`)
     } catch (err) {
       showToast(err.message || 'Download failed', true)
@@ -379,6 +393,7 @@ export default function App() {
         setDownloadingIds((p) => new Set(p).add(track.id))
         try {
           await downloadTrackWithMetadata(track, 'embed', () => {}, '320kbps')
+          setDownloadedIds((p) => new Set(p).add(track.id))
           ok++
         } catch {}
         finally {
@@ -653,25 +668,44 @@ export default function App() {
         )}
 
         {activeCollection && (
-          <CollectionHero
-            collection={activeCollection}
-            onBack={() => {
-              if (window.history.state?.appCollection?.id === activeCollection.id) return window.history.back()
-              setActiveCollection(null)
-              setTracks([])
-              if (cachedCards.length) setCards(cachedCards)
-              else if (searchQuery.trim()) runSearch(searchQuery, 0, false, searchType)
-              else fetchHome(false)
-            }}
-            onPlayAll={() => tracks.length && player.playQueue(tracks, 0)}
-            onShuffleAll={() => {
-              if (!tracks.length) return
-              if (!player.shuffle) player.toggleShuffle()
-              player.playQueue(tracks, Math.floor(Math.random() * tracks.length))
-            }}
-            onDownloadAll={handleDownloadAll}
-            isDownloadingAll={isDownloadingAll}
-          />
+          <>
+            {showStickyBack && (
+              <button
+                type="button"
+                className="sticky-back-pill"
+                onClick={() => {
+                  if (window.history.state?.appCollection?.id === activeCollection.id) return window.history.back()
+                  setActiveCollection(null)
+                  setTracks([])
+                  if (cachedCards.length) setCards(cachedCards)
+                  else if (searchQuery.trim()) runSearch(searchQuery, 0, false, searchType)
+                  else fetchHome(false)
+                }}
+              >
+                <ArrowLeft size={14} />
+                <span>{activeCollection.name}</span>
+              </button>
+            )}
+            <CollectionHero
+              collection={activeCollection}
+              onBack={() => {
+                if (window.history.state?.appCollection?.id === activeCollection.id) return window.history.back()
+                setActiveCollection(null)
+                setTracks([])
+                if (cachedCards.length) setCards(cachedCards)
+                else if (searchQuery.trim()) runSearch(searchQuery, 0, false, searchType)
+                else fetchHome(false)
+              }}
+              onPlayAll={() => tracks.length && player.playQueue(tracks, 0)}
+              onShuffleAll={() => {
+                if (!tracks.length) return
+                if (!player.shuffle) player.toggleShuffle()
+                player.playQueue(tracks, Math.floor(Math.random() * tracks.length))
+              }}
+              onDownloadAll={handleDownloadAll}
+              isDownloadingAll={isDownloadingAll}
+            />
+          </>
         )}
 
         {/* Spotify-style Unified "All" Search Overview */}
@@ -748,6 +782,7 @@ export default function App() {
                         onDownload={handleDownload}
                         onAlbumClick={(id) => openCollection(id, 'albums')}
                         isDownloading={downloadingIds.has(track.id)}
+                        isDownloaded={downloadedIds.has(track.id)}
                       />
                     ))}
                   </div>
@@ -821,6 +856,7 @@ export default function App() {
                 onDownload={handleDownload}
                 onAlbumClick={(id) => openCollection(id, 'albums')}
                 isDownloading={downloadingIds.has(track.id)}
+                isDownloaded={downloadedIds.has(track.id)}
               />
             ))}
           </div>
@@ -923,6 +959,7 @@ export default function App() {
             }
           }}
           isDownloading={downloadingIds.has(player.currentTrack?.id)}
+          isDownloaded={downloadedIds.has(player.currentTrack?.id)}
         />
       )}
 
@@ -944,12 +981,12 @@ export default function App() {
         onToggleRepeat={player.toggleRepeat}
         onSeek={player.seek}
         onDownload={handleDownload}
-        onShare={handleShareTrack}
         onCopyLyrics={handleCopyLyrics}
         onToggleQueue={() => setIsQueueOpen((v) => !v)}
         queueCount={player.queue.length}
         onGoToAlbum={(album) => album?.id && openCollection(album.id, 'albums')}
         isDownloading={downloadingIds.has(player.currentTrack?.id)}
+        isDownloaded={downloadedIds.has(player.currentTrack?.id)}
       />
 
       <QueueDrawer
@@ -957,10 +994,12 @@ export default function App() {
         onClose={() => setIsQueueOpen(false)}
         queue={player.queue}
         currentIndex={player.currentIndex}
+        currentTrack={player.currentTrack}
         isPlaying={player.isPlaying}
         onSelectTrack={(idx) => (idx === player.currentIndex ? player.togglePlayPause() : player.playAtIndex(idx))}
         onRemoveTrack={player.removeFromQueue}
         onClearUpcoming={player.clearUpcoming}
+        onShareTrack={handleShareTrack}
         sleepTimerMode={player.sleepTimerMode}
         sleepRemainingSec={player.sleepRemainingSec}
         onSetSleepTimer={player.setSleepTimer}

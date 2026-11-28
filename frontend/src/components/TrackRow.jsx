@@ -1,5 +1,5 @@
 import React, { memo } from 'react'
-import { Play, Pause, Download, Loader2, ListPlus, ListStart } from 'lucide-react'
+import { Play, Pause, Download, Loader2, ListPlus, ListStart, Check } from 'lucide-react'
 import { formatDuration, FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
 
 export const TrackRow = memo(function TrackRow({
@@ -14,7 +14,8 @@ export const TrackRow = memo(function TrackRow({
   onPlayNextInQueue,
   onDownload,
   onAlbumClick,
-  isDownloading
+  isDownloading,
+  isDownloaded = false
 }) {
   const albumClickable = Boolean(track.album?.id)
 
@@ -107,16 +108,16 @@ export const TrackRow = memo(function TrackRow({
         )}
         <button
           type="button"
-          className="row-action-btn"
+          className={`row-action-btn ${isDownloaded ? 'is-saved' : ''}`}
           onClick={(e) => {
             e.stopPropagation()
             onDownload(track)
           }}
           disabled={isDownloading}
-          title={isDownloading ? 'Downloading...' : 'Download M4A'}
+          title={isDownloading ? 'Downloading...' : isDownloaded ? 'Saved in session (tap to save again)' : 'Download M4A'}
           aria-label={`Download ${track.name}`}
         >
-          {isDownloading ? <Loader2 size={15} className="spin" /> : <Download size={15} />}
+          {isDownloading ? <Loader2 size={15} className="spin" /> : isDownloaded ? <Check size={15} /> : <Download size={15} />}
         </button>
       </div>
     </div>

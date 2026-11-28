@@ -13,8 +13,8 @@ import {
   Disc3,
   FileText,
   ListMusic,
-  Share2,
-  Copy
+  Copy,
+  Check
 } from 'lucide-react'
 import { fetchLyricsCached, FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
 import { useAudioTime } from '../utils/useAudioTime.js'
@@ -39,12 +39,12 @@ export function FullScreenPlayer({
   onToggleRepeat,
   onSeek,
   onDownload,
-  onShare,
   onCopyLyrics,
   onToggleQueue,
   queueCount = 0,
   onGoToAlbum,
-  isDownloading
+  isDownloading,
+  isDownloaded = false
 }) {
   const { currentTime, duration } = useAudioTime(audioRef, isOpen && Boolean(currentTrack))
   const lyricsBoxRef = useRef(null)
@@ -160,7 +160,7 @@ export function FullScreenPlayer({
     >
       <div className="fs-glow" style={{ backgroundImage: `url(${artwork})` }} aria-hidden="true" />
 
-      <div className="fs-shell">
+      <div className={`fs-shell ${tab === 'lyrics' ? 'lyrics-mode' : ''}`}>
         <header className="fs-head">
           <button type="button" className="fs-btn" onClick={onClose} aria-label="Minimize (Esc)">
             <ChevronDown size={22} />
@@ -189,17 +189,6 @@ export function FullScreenPlayer({
           </div>
 
           <div className="fs-head-actions">
-            {onShare && (
-              <button
-                type="button"
-                className="fs-btn"
-                onClick={() => onShare(currentTrack)}
-                title="Share track"
-                aria-label="Share track"
-              >
-                <Share2 size={17} />
-              </button>
-            )}
             {onToggleQueue && (
               <button
                 type="button"
@@ -213,13 +202,13 @@ export function FullScreenPlayer({
             )}
             <button
               type="button"
-              className="fs-btn"
+              className={`fs-btn ${isDownloaded ? 'is-saved' : ''}`}
               onClick={() => onDownload(currentTrack)}
               disabled={isDownloading}
-              title="Download M4A"
+              title={isDownloaded ? 'Saved in session' : 'Download M4A'}
               aria-label="Download song"
             >
-              {isDownloading ? <Loader2 size={18} className="spin" /> : <Download size={18} />}
+              {isDownloading ? <Loader2 size={18} className="spin" /> : isDownloaded ? <Check size={18} /> : <Download size={18} />}
             </button>
           </div>
         </header>

@@ -13,7 +13,8 @@ import {
   Maximize2,
   Loader2,
   ListMusic,
-  FileText
+  FileText,
+  Check
 } from 'lucide-react'
 import { SeekBar } from './SeekBar.jsx'
 import { useAudioTime } from '../utils/useAudioTime.js'
@@ -40,7 +41,8 @@ export function Player({
   onOpenLyrics,
   onToggleQueue,
   onGoToAlbum,
-  isDownloading
+  isDownloading,
+  isDownloaded = false
 }) {
   const { currentTime, duration } = useAudioTime(audioRef, Boolean(currentTrack))
   const touchRef = useRef({ x: 0, y: 0, t: 0, skip: false })
@@ -146,8 +148,8 @@ export function Player({
           />
         </div>
 
-        <button type="button" className="ctrl-btn hide-mobile" onClick={() => onDownload(currentTrack)} disabled={isDownloading} title="Download M4A" aria-label="Download song">
-          {isDownloading ? <Loader2 size={16} className="spin" /> : <Download size={16} />}
+        <button type="button" className={`ctrl-btn hide-mobile ${isDownloaded ? 'is-saved' : ''}`} onClick={() => onDownload(currentTrack)} disabled={isDownloading} title={isDownloaded ? 'Saved in session' : 'Download M4A'} aria-label="Download song">
+          {isDownloading ? <Loader2 size={16} className="spin" /> : isDownloaded ? <Check size={16} /> : <Download size={16} />}
         </button>
 
         <button type="button" className={`play-btn show-mobile-only ${isPlaying ? 'playing' : ''}`} onClick={onTogglePlayPause} aria-label={isPlaying ? 'Pause' : 'Play'}>
