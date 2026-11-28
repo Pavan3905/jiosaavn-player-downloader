@@ -722,6 +722,21 @@ export default function App() {
           ? 'search'
           : 'home'
 
+  const handleIdlePlay = useCallback(() => {
+    if (library.likes.length) {
+      player.playQueue(library.likes, 0)
+      return
+    }
+    const items = homeShelves.flatMap((s) => s.items || [])
+    const firstSong = items.find((i) => i.cardType === 'songs')
+    if (firstSong) {
+      player.playQueue([firstSong], 0)
+      return
+    }
+    const firstCol = items.find((i) => i.id && (i.cardType || 'playlists') !== 'artists')
+    if (firstCol) playCollectionQuick(firstCol.id, firstCol.cardType || 'playlists')
+  }, [homeShelves, library.likes, playCollectionQuick, player])
+
   if (!library.authReady) {
     return (
       <div className="auth-boot" aria-busy="true" aria-label="Loading">
@@ -761,7 +776,7 @@ export default function App() {
   }
 
   return (
-    <div className={`web-shell ${player.currentTrack ? 'has-player' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+    <div className={`web-shell has-player ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
       <Sidebar
         collapsed={sidebarCollapsed}
         mobileOpen={mobileNavOpen}
@@ -1252,43 +1267,42 @@ export default function App() {
         )}
       </div>
 
-      {player.currentTrack && (
-        <Player
-          audioRef={player.audioRef}
-          currentTrack={player.currentTrack}
-          isPlaying={player.isPlaying}
-          isBuffering={player.isBuffering}
-          shuffle={player.shuffle}
-          repeat={player.repeat}
-          volume={player.volume}
-          queueCount={player.queue.length}
-          onTogglePlayPause={player.togglePlayPause}
-          onPlayPrev={player.playPrev}
-          onPlayNext={player.playNext}
-          onToggleShuffle={player.toggleShuffle}
-          onToggleRepeat={player.toggleRepeat}
-          onSeek={player.seek}
-          onVolumeChange={player.changeVolume}
-          onDownload={handleDownload}
-          onOpenFullScreen={() => { setFsTab('artwork'); setIsFullScreen(true) }}
-          onOpenLyrics={() => { setFsTab('lyrics'); setIsFullScreen(true) }}
-          onToggleQueue={() => setIsQueueOpen((v) => !v)}
-          onGoToAlbum={(album) => {
-            if (album?.id) openCollection(album.id, 'albums')
-            else if (album?.name && album.name !== 'Single') {
-              setSearchType('albums')
-              setSearchInput(album.name)
-              setSearchQuery(album.name)
-              runSearch(album.name, 0, false, 'albums')
-            }
-          }}
-          isDownloading={downloadingIds.has(player.currentTrack?.id)}
-          isDownloaded={downloadedIds.has(player.currentTrack?.id)}
-          isLiked={Boolean(player.currentTrack?.id && library.likedIds.has(player.currentTrack.id))}
-          onToggleLike={library.toggleLike}
-          isQueueOpen={isQueueOpen}
-        />
-      )}
+      <Player
+        audioRef={player.audioRef}
+        currentTrack={player.currentTrack}
+        isPlaying={player.isPlaying}
+        isBuffering={player.isBuffering}
+        shuffle={player.shuffle}
+        repeat={player.repeat}
+        volume={player.volume}
+        queueCount={player.queue.length}
+        onTogglePlayPause={player.togglePlayPause}
+        onPlayPrev={player.playPrev}
+        onPlayNext={player.playNext}
+        onToggleShuffle={player.toggleShuffle}
+        onToggleRepeat={player.toggleRepeat}
+        onSeek={player.seek}
+        onVolumeChange={player.changeVolume}
+        onDownload={handleDownload}
+        onOpenFullScreen={() => { setFsTab('artwork'); setIsFullScreen(true) }}
+        onOpenLyrics={() => { setFsTab('lyrics'); setIsFullScreen(true) }}
+        onToggleQueue={() => setIsQueueOpen((v) => !v)}
+        onGoToAlbum={(album) => {
+          if (album?.id) openCollection(album.id, 'albums')
+          else if (album?.name && album.name !== 'Single') {
+            setSearchType('albums')
+            setSearchInput(album.name)
+            setSearchQuery(album.name)
+            runSearch(album.name, 0, false, 'albums')
+          }
+        }}
+        isDownloading={Boolean(player.currentTrack?.id && downloadingIds.has(player.currentTrack.id))}
+        isDownloaded={Boolean(player.currentTrack?.id && downloadedIds.has(player.currentTrack.id))}
+        isLiked={Boolean(player.currentTrack?.id && library.likedIds.has(player.currentTrack.id))}
+        onToggleLike={library.toggleLike}
+        isQueueOpen={isQueueOpen}
+        onPlayIdle={handleIdlePlay}
+      />
 
       <FullScreenPlayer
         isOpen={isFullScreen}
