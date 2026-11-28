@@ -38,6 +38,8 @@ export default function App() {
   const loadingMoreRef = useRef(false)
   const sentinelRef = useRef(null)
   const collectionReqRef = useRef(0)
+  const pullRef = useRef({ startY: 0, active: false })
+  const [pullDist, setPullDist] = useState(0)
 
   const [theme, setTheme] = useState(() => (
     window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
@@ -447,6 +449,36 @@ export default function App() {
     || homeShelves[0]?.items?.[0]
     || null
 
+  const handleShareTrack = useCallback(async (track) => {
+    if (!track) return
+    const url = new URL(window.location.origin)
+    url.searchParams.set('q', track.name)
+    url.searchParams.set('type', 'songs')
+    const shareUrl = url.toString()
+    const shareText = `${track.name} — ${track.artist}`
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: track.name, text: shareText, url: shareUrl })
+        return
+      }
+      await navigator.clipboard?.writeText(shareUrl)
+      showToast('Track link copied')
+    } catch (err) {
+      if (err?.name !== 'AbortError') showToast('Could not share link', true)
+    }
+  }, [showToast])
+
+  const handleCopyLyrics = useCallback(async (lyricsData) => {
+    const text = lyricsData?.lines?.map((l) => l.text).filter(Boolean).join('\n') || ''
+    if (!text) return
+    try {
+      await navigator.clipboard?.writeText(text)
+      showToast('Lyrics copied')
+    } catch {
+      showToast('Could not copy lyrics', true)
+    }
+  }, [showToast])
+
   const topResult = overview?.topResult || null
 
   const overviewEmpty = overview && !overview.songs.length && !overview.albums.length && !overview.artists.length && !overview.playlists.length
@@ -468,7 +500,34 @@ export default function App() {
         searchInputRef={searchInputRef}
       />
 
-      <main className={`container ${player.currentTrack ? 'with-player' : ''}`}>
+      <main
+        className={`container ${player.currentTrack ? 'with-player' : ''}`}
+        onTouchStart={(e) => {
+          if (!isDiscover || window.scrollY > 2 || isRefreshingHome) return
+          pullRef.current = { startY: e.touches[0].clientY, active: true }
+        }}
+        onTouchMove={(e) => {
+          if (!pullRef.current.active) return
+          const dy = e.touches[0].clientY - pullRef.current.startY
+          if (dy > 8 && window.scrollY <= 2) {
+            setPullDist(Math.min(84, Math.round(dy * 0.55)))
+          } else {
+            setPullDist(0)
+          }
+        }}
+        onTouchEnd={() => {
+          if (!pullRef.current.active) return
+          pullRef.current.active = false
+          if (pullDist >= 56) fetchHome(true)
+          setPullDist(0)
+        }}
+      >
+        {isDiscover && (pullDist > 10 || isRefreshingHome) && (
+          <div className="pull-indicator" aria-live="polite">
+            <RefreshCw size={13} className={isRefreshingHome ? 'spin' : ''} />
+            <span>{isRefreshingHome ? 'Refreshing feed...' : pullDist >= 56 ? 'Release to refresh' : 'Pull to refresh'}</span>
+          </div>
+        )}
         {/* Home Spotlight & Language Bar */}
         {isDiscover && !isLoading && spotlight && (
           <section
@@ -685,6 +744,7 @@ export default function App() {
                         isBuffering={player.isBuffering}
                         onPlay={(t) => (player.stateRef.current.currentTrack?.id === t.id ? player.togglePlayPause() : player.playQueue([t], 0))}
                         onAddToQueue={player.addToQueue}
+                        onPlayNextInQueue={player.playNextInQueue}
                         onDownload={handleDownload}
                         onAlbumClick={(id) => openCollection(id, 'albums')}
                         isDownloading={downloadingIds.has(track.id)}
@@ -757,6 +817,7 @@ export default function App() {
                   else player.playQueue([t], 0)
                 }}
                 onAddToQueue={player.addToQueue}
+                onPlayNextInQueue={player.playNextInQueue}
                 onDownload={handleDownload}
                 onAlbumClick={(id) => openCollection(id, 'albums')}
                 isDownloading={downloadingIds.has(track.id)}
@@ -870,6 +931,7 @@ export default function App() {
         onClose={() => setIsFullScreen(false)}
         audioRef={player.audioRef}
         currentTrack={player.currentTrack}
+        nextTrack={player.queue[player.currentIndex + 1] || null}
         isPlaying={player.isPlaying}
         isBuffering={player.isBuffering}
         shuffle={player.shuffle}
@@ -882,6 +944,8 @@ export default function App() {
         onToggleRepeat={player.toggleRepeat}
         onSeek={player.seek}
         onDownload={handleDownload}
+        onShare={handleShareTrack}
+        onCopyLyrics={handleCopyLyrics}
         onToggleQueue={() => setIsQueueOpen((v) => !v)}
         queueCount={player.queue.length}
         onGoToAlbum={(album) => album?.id && openCollection(album.id, 'albums')}
@@ -897,6 +961,9 @@ export default function App() {
         onSelectTrack={(idx) => (idx === player.currentIndex ? player.togglePlayPause() : player.playAtIndex(idx))}
         onRemoveTrack={player.removeFromQueue}
         onClearUpcoming={player.clearUpcoming}
+        sleepTimerMode={player.sleepTimerMode}
+        sleepRemainingSec={player.sleepRemainingSec}
+        onSetSleepTimer={player.setSleepTimer}
       />
 
       <Toast message={toast.message} isError={toast.isError} isVisible={toast.isVisible} />

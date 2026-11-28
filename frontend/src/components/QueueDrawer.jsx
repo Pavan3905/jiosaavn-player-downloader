@@ -1,6 +1,13 @@
 import React, { useEffect } from 'react'
-import { X, Trash2, Play, Pause, ListMusic } from 'lucide-react'
+import { X, Trash2, Play, Pause, ListMusic, Moon } from 'lucide-react'
 import { formatDuration, FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
+
+const SLEEP_OPTIONS = [
+  { id: null, label: 'Off' },
+  { id: 15, label: '15m' },
+  { id: 30, label: '30m' },
+  { id: 'end', label: 'Track end' }
+]
 
 export function QueueDrawer({
   isOpen,
@@ -10,7 +17,10 @@ export function QueueDrawer({
   isPlaying,
   onSelectTrack,
   onRemoveTrack,
-  onClearUpcoming
+  onClearUpcoming,
+  sleepTimerMode = null,
+  sleepRemainingSec = 0,
+  onSetSleepTimer
 }) {
   useEffect(() => {
     if (!isOpen) return
@@ -67,6 +77,33 @@ export function QueueDrawer({
             </button>
           </div>
         </div>
+
+        {onSetSleepTimer && (
+          <div className="drawer-sleep" role="group" aria-label="Sleep timer">
+            <span className="drawer-sleep-label">
+              <Moon size={13} />
+              <span>
+                {typeof sleepTimerMode === 'number' && sleepRemainingSec > 0
+                  ? `Sleep · ${formatDuration(sleepRemainingSec)}`
+                  : sleepTimerMode === 'end'
+                    ? 'Sleep · Track end'
+                    : 'Sleep timer'}
+              </span>
+            </span>
+            <div className="drawer-sleep-pills">
+              {SLEEP_OPTIONS.map((opt) => (
+                <button
+                  key={String(opt.id)}
+                  type="button"
+                  className={`sleep-pill ${sleepTimerMode === opt.id ? 'active' : ''}`}
+                  onClick={() => onSetSleepTimer(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="queue-list">
           {queue.length === 0 ? (

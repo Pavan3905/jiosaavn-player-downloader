@@ -1,5 +1,5 @@
 import React, { memo } from 'react'
-import { Play, Pause, Download, Loader2, ListPlus } from 'lucide-react'
+import { Play, Pause, Download, Loader2, ListPlus, ListStart } from 'lucide-react'
 import { formatDuration, FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
 
 export const TrackRow = memo(function TrackRow({
@@ -11,6 +11,7 @@ export const TrackRow = memo(function TrackRow({
   hideAlbum = false,
   onPlay,
   onAddToQueue,
+  onPlayNextInQueue,
   onDownload,
   onAlbumClick,
   isDownloading
@@ -76,6 +77,20 @@ export const TrackRow = memo(function TrackRow({
       <div className="track-duration">{formatDuration(track.duration)}</div>
 
       <div className="track-actions">
+        {onPlayNextInQueue && (
+          <button
+            type="button"
+            className="row-action-btn row-queue-btn"
+            onClick={(e) => {
+              e.stopPropagation()
+              onPlayNextInQueue(track)
+            }}
+            title="Play next"
+            aria-label={`Play ${track.name} next`}
+          >
+            <ListStart size={15} />
+          </button>
+        )}
         {onAddToQueue && (
           <button
             type="button"

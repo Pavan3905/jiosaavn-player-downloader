@@ -28,11 +28,15 @@ export function usePlayer({ showToast }) {
   const [shuffle, setShuffle] = useState(false)
   const [repeat, setRepeat] = useState('none')
   const [volume, setVolume] = useState(0.8)
+  const [sleepTimerMode, setSleepTimerModeState] = useState(null) // null | 15 | 30 | 'end'
+  const [sleepRemainingSec, setSleepRemainingSec] = useState(0)
+  const sleepDeadlineRef = useRef(0)
+  const fadeRafRef = useRef(0)
 
-  const stateRef = useRef({ queue, currentIndex, currentTrack, repeat, shuffle, volume })
+  const stateRef = useRef({ queue, currentIndex, currentTrack, repeat, shuffle, volume, sleepTimerMode })
   useEffect(() => {
-    stateRef.current = { queue, currentIndex, currentTrack, repeat, shuffle, volume }
-  }, [queue, currentIndex, currentTrack, repeat, shuffle, volume])
+    stateRef.current = { queue, currentIndex, currentTrack, repeat, shuffle, volume, sleepTimerMode }
+  }, [queue, currentIndex, currentTrack, repeat, shuffle, volume, sleepTimerMode])
 
   const buildUrls = useCallback((track) => {
     const urls = []
@@ -312,9 +316,77 @@ export function usePlayer({ showToast }) {
       playQueue([track], 0)
       return
     }
-    setQueue((prev) => [...prev, track])
+    setQueue((prev) => {
+      const next = [...prev, track]
+      stateRef.current.queue = next
+      return next
+    })
     showToast(`Added “${track.name}” to queue`)
   }, [playQueue, showToast])
+
+  const playNextInQueue = useCallback((track) => {
+    if (!track?.id) return
+    if (!stateRef.current.currentTrack) {
+      playQueue([track], 0)
+      return
+    }
+    setQueue((prev) => {
+      const cIdx = stateRef.current.currentIndex
+      const insertAt = Math.max(0, cIdx + 1)
+      const next = [...prev.slice(0, insertAt), track, ...prev.slice(insertAt)]
+      stateRef.current.queue = next
+      return next
+    })
+    showToast(`Playing “${track.name}” next`)
+  }, [playQueue, showToast])
+
+  const setSleepTimer = useCallback((mode) => {
+    if (!mode) {
+      sleepDeadlineRef.current = 0
+      setSleepTimerModeState(null)
+      setSleepRemainingSec(0)
+      audioRef.current.volume = stateRef.current.volume
+      showToast('Sleep timer off')
+      return
+    }
+    if (mode === 'end') {
+      sleepDeadlineRef.current = 0
+      setSleepTimerModeState('end')
+      setSleepRemainingSec(0)
+      audioRef.current.volume = stateRef.current.volume
+      showToast('Stopping at end of track')
+      return
+    }
+    const mins = Number(mode)
+    if (!Number.isFinite(mins) || mins <= 0) return
+    sleepDeadlineRef.current = Date.now() + mins * 60 * 1000
+    setSleepTimerModeState(mins)
+    setSleepRemainingSec(mins * 60)
+    showToast(`Sleep timer set for ${mins} min`)
+  }, [showToast])
+
+  useEffect(() => {
+    if (typeof sleepTimerMode !== 'number') return undefined
+    const id = setInterval(() => {
+      const remMs = sleepDeadlineRef.current - Date.now()
+      if (remMs <= 0) {
+        audioRef.current.pause()
+        audioRef.current.volume = stateRef.current.volume
+        sleepDeadlineRef.current = 0
+        setIsPlaying(false)
+        setSleepTimerModeState(null)
+        setSleepRemainingSec(0)
+        showToast('Sleep timer paused playback')
+        return
+      }
+      const remSec = Math.ceil(remMs / 1000)
+      setSleepRemainingSec(remSec)
+      if (remMs <= 8000) {
+        audioRef.current.volume = stateRef.current.volume * Math.max(0.05, remMs / 8000)
+      }
+    }, 500)
+    return () => clearInterval(id)
+  }, [sleepTimerMode, showToast])
 
   const actionsRef = useRef({ playNext, playPrev, togglePlayPause, seek, showToast, startSource })
   useEffect(() => {
@@ -347,13 +419,40 @@ export function usePlayer({ showToast }) {
       setIsPlaying(true)
       setIsBuffering(false)
       syncMediaPosition()
+
+      cancelAnimationFrame(fadeRafRef.current)
+      const targetVol = stateRef.current.volume
+      if (audio.currentTime < 0.8 && stateRef.current.sleepTimerMode === null && typeof requestAnimationFrame !== 'undefined') {
+        const start = performance.now()
+        const dur = 380
+        audio.volume = targetVol * 0.25
+        const step = (now) => {
+          const t = Math.min(1, (now - start) / dur)
+          if (!audio.paused && stateRef.current.sleepTimerMode === null) {
+            audio.volume = stateRef.current.volume * (0.25 + 0.75 * t)
+          }
+          if (t < 1 && !audio.paused) {
+            fadeRafRef.current = requestAnimationFrame(step)
+          }
+        }
+        fadeRafRef.current = requestAnimationFrame(step)
+      }
     }
     const onPause = () => {
+      cancelAnimationFrame(fadeRafRef.current)
       setIsPlaying(false)
       syncMediaPosition()
     }
     const onEnded = () => {
       setIsBuffering(false)
+      if (stateRef.current.sleepTimerMode === 'end') {
+        sleepDeadlineRef.current = 0
+        setSleepTimerModeState(null)
+        setSleepRemainingSec(0)
+        setIsPlaying(false)
+        actionsRef.current.showToast('Stopped at end of track')
+        return
+      }
       if (stateRef.current.repeat === 'one') {
         audio.currentTime = 0
         audio.play().catch(() => {})
@@ -450,6 +549,8 @@ export function usePlayer({ showToast }) {
     shuffle,
     repeat,
     volume,
+    sleepTimerMode,
+    sleepRemainingSec,
     playAtIndex,
     playQueue,
     togglePlayPause,
@@ -461,6 +562,8 @@ export function usePlayer({ showToast }) {
     toggleRepeat,
     removeFromQueue,
     clearUpcoming,
-    addToQueue
+    addToQueue,
+    playNextInQueue,
+    setSleepTimer
   }
 }

@@ -12,7 +12,9 @@ import {
   Loader2,
   Disc3,
   FileText,
-  ListMusic
+  ListMusic,
+  Share2,
+  Copy
 } from 'lucide-react'
 import { fetchLyricsCached, FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
 import { useAudioTime } from '../utils/useAudioTime.js'
@@ -24,6 +26,7 @@ export function FullScreenPlayer({
   onClose,
   audioRef,
   currentTrack,
+  nextTrack = null,
   isPlaying,
   isBuffering,
   shuffle,
@@ -36,6 +39,8 @@ export function FullScreenPlayer({
   onToggleRepeat,
   onSeek,
   onDownload,
+  onShare,
+  onCopyLyrics,
   onToggleQueue,
   queueCount = 0,
   onGoToAlbum,
@@ -45,10 +50,12 @@ export function FullScreenPlayer({
   const lyricsBoxRef = useRef(null)
   const activeLineRef = useRef(null)
   const touchRef = useRef({ x: 0, y: 0, t: 0, skip: false })
+  const manualScrollUntilRef = useRef(0)
   const [tab, setTab] = useState(initialTab)
   const [lyrics, setLyrics] = useState(null)
   const [lyricsTrackId, setLyricsTrackId] = useState(null)
   const [loadingLyrics, setLoadingLyrics] = useState(false)
+  const [lyricsManualPause, setLyricsManualPause] = useState(false)
 
   useEffect(() => {
     if (isOpen) setTab(initialTab || 'artwork')
@@ -85,6 +92,21 @@ export function FullScreenPlayer({
     }
   }
 
+  const pauseAutoScroll = () => {
+    manualScrollUntilRef.current = Date.now() + 4500
+    setLyricsManualPause(true)
+  }
+
+  useEffect(() => {
+    if (!lyricsManualPause) return undefined
+    const timer = setInterval(() => {
+      if (Date.now() >= manualScrollUntilRef.current) {
+        setLyricsManualPause(false)
+      }
+    }, 600)
+    return () => clearInterval(timer)
+  }, [lyricsManualPause])
+
   useEffect(() => {
     if (tab !== 'lyrics' || activeIdx < 0) return
     const scrollToActive = (behavior = 'smooth') => {
@@ -94,13 +116,13 @@ export function FullScreenPlayer({
       const targetTop = Math.max(0, el.offsetTop - box.clientHeight / 2 + el.clientHeight / 2)
       box.scrollTo({ top: targetTop, behavior })
     }
-    scrollToActive('smooth')
+    if (!lyricsManualPause) scrollToActive('smooth')
     const onVisible = () => {
-      if (!document.hidden) scrollToActive('auto')
+      if (!document.hidden && !lyricsManualPause) scrollToActive('auto')
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
-  }, [tab, activeIdx])
+  }, [tab, activeIdx, lyricsManualPause])
 
   if (!isOpen || !currentTrack) return null
 
@@ -167,6 +189,17 @@ export function FullScreenPlayer({
           </div>
 
           <div className="fs-head-actions">
+            {onShare && (
+              <button
+                type="button"
+                className="fs-btn"
+                onClick={() => onShare(currentTrack)}
+                title="Share track"
+                aria-label="Share track"
+              >
+                <Share2 size={17} />
+              </button>
+            )}
             {onToggleQueue && (
               <button
                 type="button"
@@ -210,30 +243,76 @@ export function FullScreenPlayer({
 
         <div className="fs-stage">
           {tab === 'lyrics' ? (
-            <div className="fs-lyrics" ref={lyricsBoxRef}>
-              {loadingLyrics ? (
-                <div className="fs-lyrics-state"><Loader2 size={22} className="spin" /><span>Loading lyrics...</span></div>
-              ) : lyrics?.lines?.length ? (
-                <>
-                  {lyrics.lines.map((line, i) => {
-                    const active = lyrics.synced && i === activeIdx
-                    return (
-                      <button
-                        key={i}
-                        ref={active ? activeLineRef : null}
-                        type="button"
-                        disabled={!lyrics.synced || line.time === null}
-                        className={`lyric-line ${active ? 'active' : ''} ${lyrics.synced ? 'synced' : 'unsynced'}`}
-                        onClick={() => line.time !== null && onSeek(line.time)}
-                      >
-                        {line.text}
-                      </button>
-                    )
-                  })}
-                  {lyrics.copyright && <p className="lyrics-credit">{lyrics.copyright}</p>}
-                </>
-              ) : (
-                <div className="fs-lyrics-state"><FileText size={24} /><span>No lyrics available for this track.</span></div>
+            <div className="fs-lyrics-wrap">
+              <div
+                className="fs-lyrics"
+                ref={lyricsBoxRef}
+                onWheel={pauseAutoScroll}
+                onTouchMove={pauseAutoScroll}
+              >
+                {loadingLyrics ? (
+                  <div className="fs-lyrics-state"><Loader2 size={22} className="spin" /><span>Loading lyrics...</span></div>
+                ) : lyrics?.lines?.length ? (
+                  <>
+                    {lyrics.lines.map((line, i) => {
+                      const active = lyrics.synced && i === activeIdx
+                      return (
+                        <button
+                          key={i}
+                          ref={active ? activeLineRef : null}
+                          type="button"
+                          disabled={!lyrics.synced || line.time === null}
+                          className={`lyric-line ${active ? 'active' : ''} ${lyrics.synced ? 'synced' : 'unsynced'}`}
+                          onClick={() => {
+                            if (line.time !== null) {
+                              manualScrollUntilRef.current = 0
+                              setLyricsManualPause(false)
+                              onSeek(line.time)
+                            }
+                          }}
+                        >
+                          {line.text}
+                        </button>
+                      )
+                    })}
+                    <div className="lyrics-bottom-meta">
+                      {onCopyLyrics && (
+                        <button
+                          type="button"
+                          className="lyrics-copy-btn"
+                          onClick={() => onCopyLyrics(lyrics)}
+                        >
+                          <Copy size={12} />
+                          <span>Copy lyrics</span>
+                        </button>
+                      )}
+                      {lyrics.copyright && <p className="lyrics-credit">{lyrics.copyright}</p>}
+                    </div>
+                  </>
+                ) : (
+                  <div className="fs-lyrics-state"><FileText size={24} /><span>No lyrics available for this track.</span></div>
+                )}
+              </div>
+
+              {lyricsManualPause && lyrics?.synced && activeIdx >= 0 && (
+                <button
+                  type="button"
+                  className="lyrics-sync-pill"
+                  onClick={() => {
+                    manualScrollUntilRef.current = 0
+                    setLyricsManualPause(false)
+                    const box = lyricsBoxRef.current
+                    const el = activeLineRef.current
+                    if (box && el) {
+                      box.scrollTo({
+                        top: Math.max(0, el.offsetTop - box.clientHeight / 2 + el.clientHeight / 2),
+                        behavior: 'smooth'
+                      })
+                    }
+                  }}
+                >
+                  Sync
+                </button>
               )}
             </div>
           ) : (
@@ -278,6 +357,10 @@ export function FullScreenPlayer({
             <button type="button" className={`fs-btn fs-secondary-ctrl ${repeat !== 'none' ? 'active' : ''}`} onClick={onToggleRepeat} aria-label="Repeat">
               {repeat === 'one' ? <Repeat1 size={18} /> : <Repeat size={18} />}
             </button>
+          </div>
+
+          <div className="fs-up-next" aria-live="polite">
+            {nextTrack ? `Up next · ${nextTrack.name}` : '\u00A0'}
           </div>
         </div>
       </div>
