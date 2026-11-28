@@ -30,12 +30,6 @@ export function decodeHtmlEntities(str) {
   return str.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#039;|&#39;/g, "'")
 }
 
-export function escapeHtml(str) {
-  return String(str || '').replace(/[&<>"']/g, (m) => {
-    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]
-  })
-}
-
 export function formatDuration(sec) {
   if (!sec || isNaN(sec) || sec < 0) return '0:00'
   const m = Math.floor(sec / 60)
