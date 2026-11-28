@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from 'react'
-import { ArrowLeft, Play, Shuffle, Download, Loader2, Pencil, Trash2, Check, X, Heart } from 'lucide-react'
+import { Play, Shuffle, Download, Loader2, Pencil, Trash2, Check, X, Heart } from 'lucide-react'
 import { FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
 
 export function CollectionHero({
   collection,
-  onBack,
   onPlayAll,
   onShuffleAll,
   onDownloadAll,
@@ -52,26 +51,25 @@ export function CollectionHero({
 
   return (
     <section className="collection-hero">
-      <button
-        type="button"
-        className="btn-back"
-        onClick={onBack}
-        title="Back"
-        aria-label="Back"
-      >
-        <ArrowLeft size={17} />
-      </button>
+      {artwork && collection.type !== 'liked' && (
+        <div
+          className="collection-ambient-glow"
+          style={{ backgroundImage: `url(${artwork})` }}
+          aria-hidden="true"
+        />
+      )}
 
       <div className="collection-main">
         <div className={`collection-cover-box ${collection.type === 'artists' ? 'artist-circle' : ''} ${collection.type === 'liked' && !collection.image ? 'is-liked-cover' : ''}`}>
           {collection.type === 'liked' && !collection.image ? (
-            <Heart size={42} fill="currentColor" />
+            <Heart size={46} fill="currentColor" />
           ) : (
             <img src={artwork} alt={collection.name} className="collection-art" onError={handleImageError} />
           )}
         </div>
 
         <div className="collection-meta">
+          <span className="collection-kicker">{kindLabel}</span>
           {isRenaming ? (
             <form className="collection-rename-form" onSubmit={submitRename}>
               <input

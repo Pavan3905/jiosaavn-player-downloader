@@ -22,30 +22,30 @@ export function QueueDrawer({
   onShareTrack,
   sleepTimerMode = null,
   sleepRemainingSec = 0,
-  onSetSleepTimer
+  onSetSleepTimer,
+  docked = false
 }) {
   useEffect(() => {
-    if (!isOpen) return
+    if (!isOpen || docked) return
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') onClose()
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onClose])
+  }, [isOpen, docked, onClose])
 
   if (!isOpen) return null
 
   const hasUpcoming = currentIndex >= 0 && currentIndex < queue.length - 1
 
-  return (
-    <div className="drawer-overlay" onClick={onClose} role="presentation">
-      <aside
-        className="drawer-panel queue-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Play queue"
-        onClick={(e) => e.stopPropagation()}
-      >
+  const panelContent = (
+    <aside
+      className={docked ? 'docked-queue' : 'drawer-panel queue-drawer'}
+      role={docked ? 'complementary' : 'dialog'}
+      aria-modal={docked ? undefined : 'true'}
+      aria-label="Play queue"
+      onClick={docked ? undefined : (e) => e.stopPropagation()}
+    >
         <div className="drawer-header">
           <div className="drawer-title-group">
             <ListMusic size={18} className="drawer-title-icon" />
@@ -177,6 +177,13 @@ export function QueueDrawer({
           )}
         </div>
       </aside>
+  )
+
+  if (docked) return panelContent
+
+  return (
+    <div className="drawer-overlay" onClick={onClose} role="presentation">
+      {panelContent}
     </div>
   )
 }

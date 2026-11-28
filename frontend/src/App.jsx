@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Loader2, Play, RefreshCw, ArrowUpRight, ArrowLeft, Heart, Plus, ListMusic, Music2 } from 'lucide-react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Loader2, Play, RefreshCw, ArrowUpRight, Heart, ListMusic, Music2, Search } from 'lucide-react'
 import { Header } from './components/Header.jsx'
+import { Sidebar } from './components/Sidebar.jsx'
 import { TrackRow } from './components/TrackRow.jsx'
 import { MusicCard } from './components/MusicCard.jsx'
 import { HomeShelf } from './components/HomeShelf.jsx'
@@ -43,8 +44,6 @@ export default function App() {
   const loadingMoreRef = useRef(false)
   const sentinelRef = useRef(null)
   const collectionReqRef = useRef(0)
-  const pullRef = useRef({ startY: 0, active: false })
-  const [pullDist, setPullDist] = useState(0)
 
   const [theme, setTheme] = useState(() => (
     window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
@@ -91,7 +90,10 @@ export default function App() {
   const [downloadingIds, setDownloadingIds] = useState(() => new Set())
   const [downloadedIds, setDownloadedIds] = useState(() => new Set())
   const [isDownloadingAll, setIsDownloadingAll] = useState(false)
-  const [showStickyBack, setShowStickyBack] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [collectionFilter, setCollectionFilter] = useState('')
+  const [isDesktopWide, setIsDesktopWide] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1180 : true))
   const [isFullScreen, setIsFullScreen] = useState(false)
   const [fsTab, setFsTab] = useState('artwork')
   const [isQueueOpen, setIsQueueOpen] = useState(false)
@@ -106,20 +108,20 @@ export default function App() {
   })
 
   useEffect(() => {
-    document.body.style.overflow = (isFullScreen || isQueueOpen || isAccountOpen || playlistModal.open) ? 'hidden' : ''
-    return () => { document.body.style.overflow = '' }
-  }, [isFullScreen, isQueueOpen, isAccountOpen, playlistModal.open])
+    const onResize = () => setIsDesktopWide(window.innerWidth >= 1180)
+    window.addEventListener('resize', onResize, { passive: true })
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
 
   useEffect(() => {
-    if (!activeCollection) {
-      setShowStickyBack(false)
-      return undefined
-    }
-    const onScroll = () => setShowStickyBack(window.scrollY > 150)
-    onScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [activeCollection])
+    const overlayOpen = isFullScreen || (isQueueOpen && !isDesktopWide) || isAccountOpen || playlistModal.open || mobileNavOpen
+    document.body.style.overflow = overlayOpen ? 'hidden' : ''
+    return () => { document.body.style.overflow = '' }
+  }, [isFullScreen, isQueueOpen, isDesktopWide, isAccountOpen, playlistModal.open, mobileNavOpen])
+
+  useEffect(() => {
+    setCollectionFilter('')
+  }, [activeCollection?.id])
 
   const syncUrl = useCallback((q, type) => {
     const url = new URL(window.location.href)
@@ -642,6 +644,84 @@ export default function App() {
 
   const overviewEmpty = overview && !overview.songs.length && !overview.albums.length && !overview.artists.length && !overview.playlists.length
 
+  const filteredTracks = useMemo(() => {
+    if (!activeCollection || !collectionFilter.trim()) return tracks
+    const q = collectionFilter.trim().toLowerCase()
+    return tracks.filter((t) =>
+      (t.name || '').toLowerCase().includes(q) || (t.artist || '').toLowerCase().includes(q)
+    )
+  }, [activeCollection, collectionFilter, tracks])
+
+  const quickResumeItems = useMemo(() => {
+    if (!library.user) return []
+    const items = [
+      {
+        key: 'liked',
+        kind: 'liked',
+        id: 'liked',
+        name: 'Liked Songs',
+        image: library.likes[0]?.image || '',
+        sub: `${library.likes.length} ${library.likes.length === 1 ? 'song' : 'songs'}`
+      },
+      ...library.playlists.slice(0, 3).map((pl) => ({
+        key: `custom-${pl.id}`,
+        kind: 'custom',
+        id: pl.id,
+        name: pl.name,
+        image: pl.cover || '',
+        sub: `Playlist · ${pl.trackCount || 0}`
+      }))
+    ]
+    const firstShelfItems = homeShelves.flatMap((s) => s.items || [])
+    for (const item of firstShelfItems) {
+      if (items.length >= 6) break
+      const t = item.cardType || 'playlists'
+      if (t === 'artists') continue
+      if (items.some((x) => x.id === item.id)) continue
+      const img = (Array.isArray(item.image) && item.image.at(-1)?.url) || (typeof item.image === 'string' ? item.image : '') || ''
+      items.push({
+        key: `home-${t}-${item.id}`,
+        kind: t,
+        id: item.id,
+        item,
+        name: decodeHtmlEntities(item.name || item.title || ''),
+        image: img,
+        sub: decodeHtmlEntities(item.subtitle || item.artist || (t === 'albums' ? 'Album' : 'Playlist'))
+      })
+    }
+    return items.slice(0, 6)
+  }, [homeShelves, library.likes, library.playlists, library.user])
+
+  const greetingText = (() => {
+    const h = new Date().getHours()
+    const prefix = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
+    const first = (library.user?.displayName || '').trim().split(/\s+/)[0]
+    return first ? `${prefix}, ${first}` : prefix
+  })()
+
+  const handleGoBack = useCallback(() => {
+    if (activeCollection) {
+      if (window.history.state?.appCollection?.id === activeCollection.id) return window.history.back()
+      setActiveCollection(null)
+      setTracks([])
+      if (cachedCards.length) setCards(cachedCards)
+      else if (searchQuery.trim()) runSearch(searchQuery, 0, false, searchType)
+      else fetchHome(false)
+      return
+    }
+    if (searchQuery.trim()) handleClearSearch()
+  }, [activeCollection, cachedCards, fetchHome, runSearch, searchQuery, searchType])
+
+  const sidebarView = activeCollection?.type === 'liked'
+    ? 'liked'
+    : activeCollection?.type === 'custom'
+      ? 'custom'
+      : activeCollection
+        ? 'collection'
+        : searchQuery.trim()
+          ? 'search'
+          : 'home'
+
   if (!library.authReady) {
     return (
       <div className="auth-boot" aria-busy="true" aria-label="Loading">
@@ -681,131 +761,147 @@ export default function App() {
   }
 
   return (
-    <div className="shell">
-      <Header
-        searchInputValue={searchInput}
-        onSearchChange={setSearchInput}
-        onSearchSubmit={() => {
-          const q = searchInput.trim()
-          setSearchQuery(q)
-          runSearch(q, 0, false, searchType)
+    <div className={`web-shell ${player.currentTrack ? 'has-player' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+      <Sidebar
+        collapsed={sidebarCollapsed}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
+        onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+        activeView={sidebarView}
+        activeCollectionId={activeCollection?.id || ''}
+        likesCount={library.likes.length}
+        playlists={library.playlists}
+        onGoHome={handleClearSearch}
+        onFocusSearch={() => {
+          setTimeout(() => searchInputRef.current?.focus(), 20)
         }}
-        onSearchClear={handleClearSearch}
-        isSearching={isSearching}
-        theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-        searchInputRef={searchInputRef}
-        user={library.user}
-        onOpenAccount={() => setIsAccountOpen(true)}
+        onOpenLiked={() => openCollection('liked', 'liked')}
+        onOpenPlaylist={(id) => openCollection(id, 'custom')}
+        onCreatePlaylist={() => openPlaylistPicker(null)}
       />
 
-      <main
-        className={`container ${player.currentTrack ? 'with-player' : ''}`}
-        onTouchStart={(e) => {
-          if (!isDiscover || window.scrollY > 2 || isRefreshingHome) return
-          pullRef.current = { startY: e.touches[0].clientY, active: true }
-        }}
-        onTouchMove={(e) => {
-          if (!pullRef.current.active) return
-          const dy = e.touches[0].clientY - pullRef.current.startY
-          if (dy > 8 && window.scrollY <= 2) {
-            setPullDist(Math.min(84, Math.round(dy * 0.55)))
-          } else {
-            setPullDist(0)
-          }
-        }}
-        onTouchEnd={() => {
-          if (!pullRef.current.active) return
-          pullRef.current.active = false
-          if (pullDist >= 56) fetchHome(true)
-          setPullDist(0)
-        }}
-      >
-        {isDiscover && (pullDist > 10 || isRefreshingHome) && (
-          <div className="pull-indicator" aria-live="polite">
-            <RefreshCw size={13} className={isRefreshingHome ? 'spin' : ''} />
-            <span>{isRefreshingHome ? 'Refreshing feed...' : pullDist >= 56 ? 'Release to refresh' : 'Pull to refresh'}</span>
-          </div>
-        )}
-        {/* Home Spotlight & Language Bar */}
-        {isDiscover && !isLoading && spotlight && (
-          <section
-            className="spotlight"
-            role="button"
-            tabIndex={0}
-            onClick={() => handleHomeCard(spotlight.id, spotlight.cardType || 'playlists', spotlight)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault()
-                handleHomeCard(spotlight.id, spotlight.cardType || 'playlists', spotlight)
-              }
+      <div className="web-workspace">
+        <div className="web-main-pane">
+          <Header
+            searchInputValue={searchInput}
+            onSearchChange={setSearchInput}
+            onSearchSubmit={() => {
+              const q = searchInput.trim()
+              setSearchQuery(q)
+              runSearch(q, 0, false, searchType)
             }}
-          >
-            <img
-              src={(Array.isArray(spotlight.image) && spotlight.image.at(-1)?.url) || spotlight.image || FALLBACK_COVER}
-              alt=""
-              className="spotlight-bg"
-              aria-hidden="true"
-            />
-            <button
-              type="button"
-              className="spotlight-refresh"
-              onClick={(e) => { e.stopPropagation(); fetchHome(true) }}
-              disabled={isRefreshingHome}
-              title="Refresh latest playlists"
-              aria-label="Refresh latest playlists"
-            >
-              <RefreshCw size={15} className={isRefreshingHome ? 'spin' : ''} />
-            </button>
-            <div className="spotlight-inner">
-              <div className="spotlight-art-frame">
-                <img
-                  src={(Array.isArray(spotlight.image) && spotlight.image.at(-1)?.url) || spotlight.image || FALLBACK_COVER}
-                  alt={spotlight.name || spotlight.title}
-                  className="spotlight-art"
-                  onError={handleImageError}
-                />
-              </div>
-              <div className="spotlight-meta">
-                <span className="spotlight-tag">Featured</span>
-                <h1>{decodeHtmlEntities(spotlight.name || spotlight.title)}</h1>
-                {spotlight.subtitle && <p>{decodeHtmlEntities(spotlight.subtitle)}</p>}
-                <div className="spotlight-actions">
+            onSearchClear={handleClearSearch}
+            isSearching={isSearching}
+            theme={theme}
+            onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            searchInputRef={searchInputRef}
+            user={library.user}
+            onOpenAccount={() => setIsAccountOpen(true)}
+            onOpenMobileNav={() => setMobileNavOpen(true)}
+            canGoBack={Boolean(activeCollection || searchQuery.trim())}
+            onGoBack={handleGoBack}
+          />
+
+          <main className="container">
+            {isDiscover && !isLoading && (
+              <section className="home-welcome" aria-label="Welcome back">
+                <div className="home-welcome-head">
+                  <h1>{greetingText}</h1>
                   <button
                     type="button"
-                    className="btn-collection-play"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      const t = spotlight.cardType || 'playlists'
-                      if (t === 'songs') handleHomeCard(spotlight.id, t, spotlight)
-                      else playCollectionQuick(spotlight.id, t)
-                    }}
+                    className="home-refresh-btn"
+                    onClick={() => fetchHome(true)}
+                    disabled={isRefreshingHome}
+                    title="Refresh discovery feed"
+                    aria-label="Refresh discovery feed"
                   >
-                    <Play size={16} fill="currentColor" />
-                    <span>Play</span>
+                    <RefreshCw size={15} className={isRefreshingHome ? 'spin' : ''} />
                   </button>
                 </div>
-              </div>
-            </div>
-          </section>
-        )}
 
-        {isDiscover && homeShelves.length > 0 && (
-          <div className="quick-pills" role="tablist" aria-label="Filter home by language">
-            {HOME_LANGS.map((lang) => (
-              <button
-                key={lang}
-                type="button"
-                role="tab"
-                aria-selected={homeLang === lang}
-                className={`quick-pill ${homeLang === lang ? 'active' : ''}`}
-                onClick={() => setHomeLang(lang)}
-              >
-                {lang}
-              </button>
-            ))}
-          </div>
-        )}
+                {quickResumeItems.length > 0 && (
+                  <div className="quick-resume-grid">
+                    {quickResumeItems.map((entry) => (
+                      <div
+                        key={entry.key}
+                        className="resume-tile"
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => {
+                          if (entry.kind === 'liked') openCollection('liked', 'liked')
+                          else if (entry.kind === 'custom') openCollection(entry.id, 'custom')
+                          else handleHomeCard(entry.id, entry.kind, entry.item)
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            if (entry.kind === 'liked') openCollection('liked', 'liked')
+                            else if (entry.kind === 'custom') openCollection(entry.id, 'custom')
+                            else handleHomeCard(entry.id, entry.kind, entry.item)
+                          }
+                        }}
+                      >
+                        <div className={`resume-thumb ${entry.kind === 'liked' ? 'is-liked' : ''}`}>
+                          {entry.kind === 'liked' && !entry.image ? (
+                            <Heart size={20} fill="currentColor" />
+                          ) : entry.image ? (
+                            <img src={entry.image} alt="" onError={handleImageError} />
+                          ) : (
+                            <ListMusic size={20} />
+                          )}
+                        </div>
+                        <div className="resume-meta">
+                          <strong>{entry.name}</strong>
+                          <span>{entry.sub}</span>
+                        </div>
+                        {entry.kind !== 'artists' && (
+                          <button
+                            type="button"
+                            className="resume-play-fab"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              if (entry.kind === 'liked') {
+                                if (library.likes.length) player.playQueue(library.likes, 0)
+                                else openCollection('liked', 'liked')
+                              } else if (entry.kind === 'custom') {
+                                library.fetchCustomPlaylist(entry.id).then((d) => {
+                                  if (d.songs.length) player.playQueue(d.songs, 0)
+                                  else openCollection(entry.id, 'custom')
+                                }).catch(() => openCollection(entry.id, 'custom'))
+                              } else if (entry.kind === 'songs') {
+                                handleHomeCard(entry.id, 'songs', entry.item)
+                              } else {
+                                playCollectionQuick(entry.id, entry.kind)
+                              }
+                            }}
+                            aria-label={`Play ${entry.name}`}
+                          >
+                            <Play size={15} fill="currentColor" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {isDiscover && homeShelves.length > 0 && (
+              <div className="quick-pills" role="tablist" aria-label="Filter home by language">
+                {HOME_LANGS.map((lang) => (
+                  <button
+                    key={lang}
+                    type="button"
+                    role="tab"
+                    aria-selected={homeLang === lang}
+                    className={`quick-pill ${homeLang === lang ? 'active' : ''}`}
+                    onClick={() => setHomeLang(lang)}
+                  >
+                    {lang}
+                  </button>
+                ))}
+              </div>
+            )}
 
         {/* Search Category Bar (Spotify-style) */}
         {Boolean(searchQuery.trim()) && !activeCollection && (
@@ -853,33 +949,8 @@ export default function App() {
 
         {activeCollection && (
           <>
-            {showStickyBack && (
-              <button
-                type="button"
-                className="sticky-back-pill"
-                onClick={() => {
-                  if (window.history.state?.appCollection?.id === activeCollection.id) return window.history.back()
-                  setActiveCollection(null)
-                  setTracks([])
-                  if (cachedCards.length) setCards(cachedCards)
-                  else if (searchQuery.trim()) runSearch(searchQuery, 0, false, searchType)
-                  else fetchHome(false)
-                }}
-              >
-                <ArrowLeft size={14} />
-                <span>{activeCollection.name}</span>
-              </button>
-            )}
             <CollectionHero
               collection={activeCollection}
-              onBack={() => {
-                if (window.history.state?.appCollection?.id === activeCollection.id) return window.history.back()
-                setActiveCollection(null)
-                setTracks([])
-                if (cachedCards.length) setCards(cachedCards)
-                else if (searchQuery.trim()) runSearch(searchQuery, 0, false, searchType)
-                else fetchHome(false)
-              }}
               onPlayAll={() => tracks.length && player.playQueue(tracks, 0)}
               onShuffleAll={() => {
                 if (!tracks.length) return
@@ -891,6 +962,27 @@ export default function App() {
               onRenameCollection={handleRenameCustomPlaylist}
               onDeleteCollection={handleDeleteCustomPlaylist}
             />
+
+            {tracks.length > 0 && (
+              <div className="track-table-bar">
+                <div className="track-table-cols" aria-hidden="true">
+                  <span>#</span>
+                  <span>Title</span>
+                  <span>Duration</span>
+                </div>
+                <label className="collection-filter-wrap" htmlFor="collection-filter">
+                  <Search size={13} className="collection-filter-ico" />
+                  <input
+                    id="collection-filter"
+                    name="collectionFilter"
+                    type="search"
+                    placeholder="Filter tracks..."
+                    value={collectionFilter}
+                    onChange={(e) => setCollectionFilter(e.target.value)}
+                  />
+                </label>
+              </div>
+            )}
           </>
         )}
 
@@ -1024,9 +1116,9 @@ export default function App() {
           </div>
         )}
 
-        {tracks.length > 0 && (activeCollection || (searchQuery.trim() && searchType === 'songs')) && (
+        {filteredTracks.length > 0 && (activeCollection || (searchQuery.trim() && searchType === 'songs')) && (
           <div className="track-list">
-            {tracks.map((track, idx) => (
+            {filteredTracks.map((track, idx) => (
               <TrackRow
                 key={`${track.id}-${idx}`}
                 track={track}
@@ -1035,10 +1127,14 @@ export default function App() {
                 isPlaying={player.isPlaying}
                 isBuffering={player.isBuffering}
                 hideAlbum={Boolean(activeCollection)}
-                onPlay={(t, i) => {
+                onPlay={(t) => {
                   if (player.stateRef.current.currentTrack?.id === t.id) player.togglePlayPause()
-                  else if (activeCollection) player.playQueue(tracks, i)
-                  else player.playQueue([t], 0)
+                  else if (activeCollection) {
+                    const realIndex = Math.max(0, tracks.findIndex((item) => item.id === t.id))
+                    player.playQueue(tracks, realIndex)
+                  } else {
+                    player.playQueue([t], 0)
+                  }
                 }}
                 onAddToQueue={player.addToQueue}
                 onPlayNextInQueue={player.playNextInQueue}
@@ -1055,80 +1151,18 @@ export default function App() {
           </div>
         )}
 
-        {isDiscover && library.user && (
-          <section className="home-shelf library-shelf" aria-label="Your Library">
-            <div className="home-shelf-heading">
-              <h2>Your Library</h2>
-              <button
-                type="button"
-                className="library-new-btn"
-                onClick={() => openPlaylistPicker(null)}
-              >
-                <Plus size={14} />
-                <span>New playlist</span>
-              </button>
-            </div>
+        {activeCollection && !isLoading && tracks.length === 0 && (
+          <div className="empty-state">
+            <h3>{activeCollection.type === 'liked' ? 'No liked songs yet' : 'This playlist is empty'}</h3>
+            <p>Search for tracks above and tap Heart or Add to playlist to build your collection.</p>
+          </div>
+        )}
 
-            <div className="home-shelf-rail">
-              <article
-                className="music-card library-card"
-                role="button"
-                tabIndex={0}
-                onClick={() => openCollection('liked', 'liked')}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    openCollection('liked', 'liked')
-                  }
-                }}
-              >
-                <div className="card-cover-wrap library-cover liked">
-                  {library.likes[0]?.image ? (
-                    <>
-                      <img src={library.likes[0].image} alt="Liked Songs" className="card-cover" onError={handleImageError} />
-                      <span className="library-cover-badge" aria-hidden="true">
-                        <Heart size={14} fill="currentColor" />
-                      </span>
-                    </>
-                  ) : (
-                    <div className="library-cover-fallback">
-                      <Heart size={30} fill="currentColor" />
-                    </div>
-                  )}
-                </div>
-                <div className="card-title">Liked Songs</div>
-                <div className="card-desc">{library.likes.length} {library.likes.length === 1 ? 'song' : 'songs'}</div>
-              </article>
-
-              {library.playlists.map((pl) => (
-                <article
-                  key={pl.id}
-                  className="music-card library-card"
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => openCollection(pl.id, 'custom')}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      openCollection(pl.id, 'custom')
-                    }
-                  }}
-                >
-                  <div className="card-cover-wrap library-cover">
-                    {pl.cover ? (
-                      <img src={pl.cover} alt={pl.name} className="card-cover" onError={handleImageError} />
-                    ) : (
-                      <div className="library-cover-fallback">
-                        <ListMusic size={28} />
-                      </div>
-                    )}
-                  </div>
-                  <div className="card-title">{pl.name}</div>
-                  <div className="card-desc">{pl.trackCount || 0} {(pl.trackCount || 0) === 1 ? 'song' : 'songs'}</div>
-                </article>
-              ))}
-            </div>
-          </section>
+        {activeCollection && tracks.length > 0 && filteredTracks.length === 0 && (
+          <div className="empty-state">
+            <h3>No tracks match “{collectionFilter.trim()}”</h3>
+            <p>Clear the filter to see all tracks.</p>
+          </div>
         )}
 
         {isDiscover && filteredHomeShelves.map((shelf) => (
@@ -1195,7 +1229,28 @@ export default function App() {
             </button>
           </div>
         )}
-      </main>
+          </main>
+        </div>
+
+        {isDesktopWide && !isFullScreen && (
+          <QueueDrawer
+            isOpen={isQueueOpen}
+            onClose={() => setIsQueueOpen(false)}
+            queue={player.queue}
+            currentIndex={player.currentIndex}
+            currentTrack={player.currentTrack}
+            isPlaying={player.isPlaying}
+            onSelectTrack={(idx) => (idx === player.currentIndex ? player.togglePlayPause() : player.playAtIndex(idx))}
+            onRemoveTrack={player.removeFromQueue}
+            onClearUpcoming={player.clearUpcoming}
+            onShareTrack={handleShareTrack}
+            sleepTimerMode={player.sleepTimerMode}
+            sleepRemainingSec={player.sleepRemainingSec}
+            onSetSleepTimer={player.setSleepTimer}
+            docked
+          />
+        )}
+      </div>
 
       {player.currentTrack && (
         <Player
@@ -1229,6 +1284,9 @@ export default function App() {
           }}
           isDownloading={downloadingIds.has(player.currentTrack?.id)}
           isDownloaded={downloadedIds.has(player.currentTrack?.id)}
+          isLiked={Boolean(player.currentTrack?.id && library.likedIds.has(player.currentTrack.id))}
+          onToggleLike={library.toggleLike}
+          isQueueOpen={isQueueOpen}
         />
       )}
 
@@ -1261,21 +1319,23 @@ export default function App() {
         onAddToPlaylist={openPlaylistPicker}
       />
 
-      <QueueDrawer
-        isOpen={isQueueOpen}
-        onClose={() => setIsQueueOpen(false)}
-        queue={player.queue}
-        currentIndex={player.currentIndex}
-        currentTrack={player.currentTrack}
-        isPlaying={player.isPlaying}
-        onSelectTrack={(idx) => (idx === player.currentIndex ? player.togglePlayPause() : player.playAtIndex(idx))}
-        onRemoveTrack={player.removeFromQueue}
-        onClearUpcoming={player.clearUpcoming}
-        onShareTrack={handleShareTrack}
-        sleepTimerMode={player.sleepTimerMode}
-        sleepRemainingSec={player.sleepRemainingSec}
-        onSetSleepTimer={player.setSleepTimer}
-      />
+      {(!isDesktopWide || isFullScreen) && (
+        <QueueDrawer
+          isOpen={isQueueOpen}
+          onClose={() => setIsQueueOpen(false)}
+          queue={player.queue}
+          currentIndex={player.currentIndex}
+          currentTrack={player.currentTrack}
+          isPlaying={player.isPlaying}
+          onSelectTrack={(idx) => (idx === player.currentIndex ? player.togglePlayPause() : player.playAtIndex(idx))}
+          onRemoveTrack={player.removeFromQueue}
+          onClearUpcoming={player.clearUpcoming}
+          onShareTrack={handleShareTrack}
+          sleepTimerMode={player.sleepTimerMode}
+          sleepRemainingSec={player.sleepRemainingSec}
+          onSetSleepTimer={player.setSleepTimer}
+        />
+      )}
 
       <AccountModal
         isOpen={isAccountOpen}

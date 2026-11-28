@@ -14,7 +14,8 @@ import {
   Loader2,
   ListMusic,
   FileText,
-  Check
+  Check,
+  Heart
 } from 'lucide-react'
 import { SeekBar } from './SeekBar.jsx'
 import { useAudioTime } from '../utils/useAudioTime.js'
@@ -42,7 +43,10 @@ export function Player({
   onToggleQueue,
   onGoToAlbum,
   isDownloading,
-  isDownloaded = false
+  isDownloaded = false,
+  isLiked = false,
+  onToggleLike,
+  isQueueOpen = false
 }) {
   const { currentTime, duration } = useAudioTime(audioRef, Boolean(currentTrack))
   const touchRef = useRef({ x: 0, y: 0, t: 0, skip: false })
@@ -77,28 +81,41 @@ export function Player({
         <div className="mini-progress-fill" style={{ width: `${pct}%` }} />
       </div>
 
-      <div
-        className="player-track"
-        onClick={onOpenFullScreen}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => e.key === 'Enter' && onOpenFullScreen?.()}
-      >
-        <img className="player-cover" src={artwork} alt={currentTrack.name} onError={handleImageError} />
-        <div className="player-meta">
-          <div className="player-title">{currentTrack.name}</div>
+      <div className="player-left">
+        <div
+          className="player-track"
+          onClick={onOpenFullScreen}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => e.key === 'Enter' && onOpenFullScreen?.()}
+        >
+          <img className="player-cover" src={artwork} alt={currentTrack.name} onError={handleImageError} />
+          <div className="player-meta">
+            <div className="player-title">{currentTrack.name}</div>
+            <button
+              type="button"
+              className="player-artist"
+              onClick={(e) => {
+                e.stopPropagation()
+                if (currentTrack.album?.id) onGoToAlbum?.(currentTrack.album)
+                else onOpenFullScreen?.()
+              }}
+            >
+              {currentTrack.artist}
+            </button>
+          </div>
+        </div>
+        {onToggleLike && (
           <button
             type="button"
-            className="player-artist"
-            onClick={(e) => {
-              e.stopPropagation()
-              if (currentTrack.album?.id) onGoToAlbum?.(currentTrack.album)
-              else onOpenFullScreen?.()
-            }}
+            className={`ctrl-btn heart-btn player-like-btn ${isLiked ? 'is-liked' : ''}`}
+            onClick={() => onToggleLike(currentTrack)}
+            title={isLiked ? 'Unlike' : 'Like song'}
+            aria-label={isLiked ? `Unlike ${currentTrack.name}` : `Like ${currentTrack.name}`}
           >
-            {currentTrack.artist}
+            <Heart size={15} fill={isLiked ? 'currentColor' : 'none'} />
           </button>
-        </div>
+        )}
       </div>
 
       <div className="player-center">
@@ -127,7 +144,7 @@ export function Player({
           <FileText size={16} />
         </button>
 
-        <button type="button" className="ctrl-btn queue-trigger hide-mobile" onClick={onToggleQueue} title="Queue (Q)" aria-label={`Open queue (${queueCount})`}>
+        <button type="button" className={`ctrl-btn queue-trigger hide-mobile ${isQueueOpen ? 'active' : ''}`} onClick={onToggleQueue} title="Queue (Q)" aria-label={`Open queue (${queueCount})`}>
           <ListMusic size={16} />
           {queueCount > 0 && <span className="queue-pill">{queueCount > 99 ? '99+' : queueCount}</span>}
         </button>

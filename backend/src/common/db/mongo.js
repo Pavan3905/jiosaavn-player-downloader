@@ -29,6 +29,11 @@ export const getDb = async () => {
         });
         globalThis.__musicMongoPromise = client.connect().catch((err) => {
             globalThis.__musicMongoPromise = null;
+            if (err?.name === 'MongoServerSelectionError' || err?.name === 'MongoNetworkError' || /SSL alert|ECONNREFUSED|ETIMEDOUT/i.test(err?.message || '')) {
+                const friendly = new Error('Database unreachable — check MongoDB Atlas Network Access IP allowlist.');
+                friendly.status = 503;
+                throw friendly;
+            }
             throw err;
         });
     }

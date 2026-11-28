@@ -1,5 +1,5 @@
 import React from 'react'
-import { Music2, Search, Sun, Moon, X, Loader2, User } from 'lucide-react'
+import { Search, Sun, Moon, X, Loader2, User, Menu, ChevronLeft } from 'lucide-react'
 
 export function Header({
   searchInputValue,
@@ -11,51 +11,77 @@ export function Header({
   onToggleTheme,
   searchInputRef,
   user = null,
-  onOpenAccount
+  onOpenAccount,
+  onOpenMobileNav,
+  canGoBack = false,
+  onGoBack
 }) {
+  const firstName = (user?.displayName || user?.email?.split('@')[0] || 'Account').trim().split(/\s+/)[0]
+
   return (
     <header className="topbar">
       <div className="topbar-inner">
-        <button type="button" className="brand" onClick={onSearchClear} aria-label="music home">
-          <span className="brand-dot"><Music2 size={16} /></span>
-          <span className="brand-text">music</span>
-        </button>
-
-        <form
-          className="search-field"
-          onSubmit={(e) => {
-            e.preventDefault()
-            onSearchSubmit()
-          }}
-        >
-          {isSearching ? (
-            <Loader2 size={16} className="search-ico spin" />
-          ) : (
-            <Search size={16} className="search-ico" />
-          )}
-          <input
-            ref={searchInputRef}
-            id="search-query"
-            name="q"
-            type="search"
-            className="search-input"
-            placeholder="Search songs, albums, artists, playlists..."
-            aria-label="Search songs, albums, artists, or playlists"
-            value={searchInputValue}
-            onChange={(e) => onSearchChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') searchInputRef.current?.blur()
-            }}
-            autoComplete="off"
-          />
-          {searchInputValue ? (
-            <button type="button" className="icon-btn-sm" onClick={onSearchClear} aria-label="Clear search">
-              <X size={15} />
+        <div className="topbar-left">
+          {onOpenMobileNav && (
+            <button
+              type="button"
+              className="topbar-icon-btn show-mobile-nav"
+              onClick={onOpenMobileNav}
+              aria-label="Open navigation menu"
+              title="Menu"
+            >
+              <Menu size={18} />
             </button>
-          ) : (
-            <kbd className="kbd-hint">/</kbd>
           )}
-        </form>
+
+          {canGoBack && onGoBack && (
+            <button
+              type="button"
+              className="topbar-icon-btn"
+              onClick={onGoBack}
+              aria-label="Back"
+              title="Back"
+            >
+              <ChevronLeft size={18} />
+            </button>
+          )}
+
+          <form
+            className="search-field"
+            onSubmit={(e) => {
+              e.preventDefault()
+              onSearchSubmit()
+            }}
+          >
+            {isSearching ? (
+              <Loader2 size={15} className="search-ico spin" />
+            ) : (
+              <Search size={15} className="search-ico" />
+            )}
+            <input
+              ref={searchInputRef}
+              id="search-query"
+              name="q"
+              type="search"
+              className="search-input"
+              placeholder="What do you want to listen to?"
+              aria-label="Search songs, albums, artists, or playlists"
+              value={searchInputValue}
+              onChange={(e) => onSearchChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') searchInputRef.current?.blur()
+              }}
+              autoComplete="off"
+            />
+            {searchInputValue ? (
+              <button type="button" className="icon-btn-sm" onClick={onSearchClear} aria-label="Clear search">
+                <X size={14} />
+              </button>
+            ) : (
+              <kbd className="kbd-hint">/</kbd>
+            )}
+          </form>
+        </div>
 
         <div className="topbar-actions">
           <button
@@ -65,26 +91,27 @@ export function Header({
             title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
             aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           >
-            {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
 
           {onOpenAccount && (
             <button
               type="button"
-              className={`account-btn ${user ? 'is-signed-in' : ''}`}
+              className={`profile-pill ${user ? 'is-signed-in' : ''}`}
               onClick={onOpenAccount}
-              title={user ? (user.displayName || user.email || 'Account') : 'Sign in'}
-              aria-label={user ? 'Open account' : 'Sign in'}
+              title={user ? (user.displayName || user.email || 'Account') : 'Account'}
+              aria-label="Open account"
             >
-              {user?.photoURL ? (
-                <img src={user.photoURL} alt={user.displayName || 'Account'} className="account-btn-avatar" />
-              ) : user ? (
-                <span className="account-btn-initial">
-                  {(user.displayName || user.email || 'U').trim().charAt(0).toUpperCase()}
-                </span>
-              ) : (
-                <User size={16} />
-              )}
+              <span className="profile-pill-avatar">
+                {user?.photoURL ? (
+                  <img src={user.photoURL} alt="" />
+                ) : user ? (
+                  <span>{(user.displayName || user.email || 'U').trim().charAt(0).toUpperCase()}</span>
+                ) : (
+                  <User size={15} />
+                )}
+              </span>
+              {user && <span className="profile-pill-name">{firstName}</span>}
             </button>
           )}
         </div>
