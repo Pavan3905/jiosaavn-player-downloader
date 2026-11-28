@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { fetchLyricsCached, FALLBACK_COVER } from '../utils/helpers.js'
 import { useAudioTime } from '../utils/useAudioTime.js'
+import { MarqueeText } from './MarqueeText.jsx'
 import { SeekBar } from './SeekBar.jsx'
 
 export function FullScreenPlayer({
@@ -160,9 +161,9 @@ export function FullScreenPlayer({
         </header>
 
         <div className="fs-meta">
-          <h1>{currentTrack.name}</h1>
+          <MarqueeText as="h1" text={currentTrack.name} className="fs-title-marquee" />
           <div className="fs-meta-extra">
-            <p>{currentTrack.artist}</p>
+            <MarqueeText as="p" text={currentTrack.artist} className="fs-artist-marquee" />
             {currentTrack.album?.name && currentTrack.album.name !== 'Single' && (
               <button
                 type="button"
@@ -170,7 +171,7 @@ export function FullScreenPlayer({
                 onClick={() => { onClose(); onGoToAlbum?.(currentTrack.album) }}
               >
                 <Disc3 size={12} />
-                <span>{currentTrack.album.name}</span>
+                <MarqueeText as="span" text={currentTrack.album.name} className="fs-album-marquee" />
               </button>
             )}
           </div>
@@ -211,7 +212,7 @@ export function FullScreenPlayer({
           )}
 
           <div className="fs-stage-meta">
-            <p className="fs-stage-artist">{currentTrack.artist}</p>
+            <MarqueeText as="p" text={currentTrack.artist} className="fs-stage-artist" />
             {currentTrack.album?.name && currentTrack.album.name !== 'Single' && (
               <button
                 type="button"
@@ -219,7 +220,7 @@ export function FullScreenPlayer({
                 onClick={() => { onClose(); onGoToAlbum?.(currentTrack.album) }}
               >
                 <Disc3 size={12} />
-                <span>{currentTrack.album.name}</span>
+                <MarqueeText as="span" text={currentTrack.album.name} className="fs-album-marquee" />
               </button>
             )}
           </div>

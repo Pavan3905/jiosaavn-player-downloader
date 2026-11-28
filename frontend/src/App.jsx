@@ -224,13 +224,8 @@ export default function App() {
             const seen = new Set(prev.map((t) => t.id))
             return [...prev, ...normalized.filter((t) => !seen.has(t.id))]
           })
-          player.setQueue((prev) => {
-            const seen = new Set(prev.map((t) => t.id))
-            return [...prev, ...normalized.filter((t) => !seen.has(t.id))]
-          })
         } else {
           setTracks(normalized)
-          player.setQueue(normalized)
         }
       } else {
         setTracks([])
@@ -389,14 +384,8 @@ export default function App() {
   const handleHomeCard = useCallback((id, type, item) => {
     if (type !== 'songs') return openCollection(id, type)
     if (player.stateRef.current.currentTrack?.id === id) return player.togglePlayPause()
-
-    const pool = homeShelves
-      .find((s) => s.items.some((x) => x.id === id))
-      ?.items.filter((x) => (x.cardType || 'songs') === 'songs') || []
-    const idx = pool.findIndex((s) => s.id === id)
-    if (idx >= 0) player.playQueue(pool, idx)
-    else if (item) player.playQueue([item], 0)
-  }, [homeShelves, openCollection, player])
+    if (item) player.playQueue([item], 0)
+  }, [openCollection, player])
 
   const handleClearSearch = () => {
     abortRef.current?.abort()
@@ -622,13 +611,13 @@ export default function App() {
                     role="button"
                     tabIndex={0}
                     onClick={() => {
-                      if (topResult._kind === 'songs') player.playQueue(overview.songs, 0)
+                      if (topResult._kind === 'songs') player.playQueue([topResult], 0)
                       else openCollection(topResult.id, topResult._kind)
                     }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault()
-                        if (topResult._kind === 'songs') player.playQueue(overview.songs, 0)
+                        if (topResult._kind === 'songs') player.playQueue([topResult], 0)
                         else openCollection(topResult.id, topResult._kind)
                       }
                     }}
@@ -648,7 +637,7 @@ export default function App() {
                       className="top-result-fab"
                       onClick={(e) => {
                         e.stopPropagation()
-                        if (topResult._kind === 'songs') player.playQueue(overview.songs, 0)
+                        if (topResult._kind === 'songs') player.playQueue([topResult], 0)
                         else if (topResult._kind === 'artists') openCollection(topResult.id, 'artists')
                         else playCollectionQuick(topResult.id, topResult._kind)
                       }}
@@ -677,7 +666,7 @@ export default function App() {
                         isCurrent={player.currentTrack?.id === track.id}
                         isPlaying={player.isPlaying}
                         isBuffering={player.isBuffering}
-                        onPlay={(t, i) => (player.stateRef.current.currentTrack?.id === t.id ? player.togglePlayPause() : player.playQueue(overview.songs, i))}
+                        onPlay={(t) => (player.stateRef.current.currentTrack?.id === t.id ? player.togglePlayPause() : player.playQueue([t], 0))}
                         onAddToQueue={player.addToQueue}
                         onDownload={handleDownload}
                         onAlbumClick={(id) => openCollection(id, 'albums')}
@@ -747,7 +736,8 @@ export default function App() {
                 hideAlbum={Boolean(activeCollection)}
                 onPlay={(t, i) => {
                   if (player.stateRef.current.currentTrack?.id === t.id) player.togglePlayPause()
-                  else player.playQueue(tracks, i)
+                  else if (activeCollection) player.playQueue(tracks, i)
+                  else player.playQueue([t], 0)
                 }}
                 onAddToQueue={player.addToQueue}
                 onDownload={handleDownload}

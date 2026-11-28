@@ -9,11 +9,16 @@ export function usePlayer({ showToast }) {
   if (!audioRef.current) {
     const audio = new Audio()
     audio.preload = 'auto'
+    audio.playsInline = true
+    audio.setAttribute('playsinline', '')
     audioRef.current = audio
   }
 
   const playPromiseRef = useRef(null)
   const fallbackRef = useRef({ urls: [], index: 0 })
+  const playedIdsRef = useRef(new Set())
+  const radioPromiseRef = useRef(null)
+  const consecutiveErrorsRef = useRef(0)
 
   const [queue, setQueue] = useState([])
   const [currentIndex, setCurrentIndex] = useState(-1)
@@ -39,9 +44,6 @@ export function usePlayer({ showToast }) {
 
   const startSource = useCallback(async (url, resumeTime = 0) => {
     const audio = audioRef.current
-    if (playPromiseRef.current) {
-      try { await playPromiseRef.current } catch {}
-    }
     setIsBuffering(true)
     audio.src = url
     if (resumeTime > 0) {
@@ -51,9 +53,10 @@ export function usePlayer({ showToast }) {
         }
       }, { once: true })
     }
-    playPromiseRef.current = audio.play()
+    const promise = audio.play()
+    playPromiseRef.current = promise
     try {
-      await playPromiseRef.current
+      await promise
       setIsPlaying(true)
       setIsBuffering(false)
     } catch (err) {
@@ -64,10 +67,73 @@ export function usePlayer({ showToast }) {
     }
   }, [])
 
+  const fetchSimilarTracks = useCallback(async (seedTrack, existingList = []) => {
+    if (!seedTrack?.id) return []
+    const exclude = new Set(playedIdsRef.current)
+    existingList.forEach((t) => { if (t?.id) exclude.add(t.id) })
+    exclude.add(seedTrack.id)
+
+    let candidates = []
+    try {
+      const res = await fetch(apiUrl(`/api/songs/${encodeURIComponent(seedTrack.id)}/suggestions?limit=15`))
+      if (res.ok) {
+        const json = await res.json()
+        candidates = (json.data || []).map(normalizeTrack).filter((t) => t && !exclude.has(t.id))
+      }
+    } catch {}
+
+    if (!candidates.length) {
+      const q = (seedTrack.artist || '').split(',')[0].trim() || seedTrack.name
+      if (q) {
+        try {
+          const res = await fetch(apiUrl(`/api/search/songs?query=${encodeURIComponent(q)}&page=0&limit=15&sort=smart`))
+          if (res.ok) {
+            const json = await res.json()
+            candidates = (json.data?.results || []).map(normalizeTrack).filter((t) => t && !exclude.has(t.id))
+          }
+        } catch {}
+      }
+    }
+
+    if (candidates[0] && !candidates[0].detailsLoaded) {
+      await resolveTrackDetails(candidates[0]).catch(() => {})
+    }
+    return candidates
+  }, [])
+
+  const replenishRadio = useCallback((seedTrack) => {
+    if (!seedTrack?.id || radioPromiseRef.current) return radioPromiseRef.current
+    const req = (async () => {
+      const baseQueue = stateRef.current.queue
+      const additions = await fetchSimilarTracks(seedTrack, baseQueue)
+      if (!additions.length) return []
+      let added = []
+      setQueue((prev) => {
+        const seen = new Set(prev.map((t) => t.id))
+        added = additions.filter((t) => !seen.has(t.id))
+        if (!added.length) return prev
+        const nextQueue = [...prev, ...added]
+        stateRef.current.queue = nextQueue
+        return nextQueue
+      })
+      return added
+    })().finally(() => {
+      radioPromiseRef.current = null
+    })
+    radioPromiseRef.current = req
+    return req
+  }, [fetchSimilarTracks])
+
   const playAtIndex = useCallback(async (idx, customQueue = null) => {
     const list = customQueue || stateRef.current.queue
     if (idx < 0 || idx >= list.length) return
     const track = list[idx]
+
+    playedIdsRef.current.add(track.id)
+    if (playedIdsRef.current.size > 150) {
+      const oldest = playedIdsRef.current.values().next().value
+      playedIdsRef.current.delete(oldest)
+    }
 
     stateRef.current.queue = list
     stateRef.current.currentIndex = idx
@@ -95,11 +161,23 @@ export function usePlayer({ showToast }) {
     }
 
     fallbackRef.current = { urls, index: 0 }
-    await startSource(urls[0], 0)
+    const playPromise = startSource(urls[0], 0)
 
-    const next = list[idx + 1]
-    if (next && !next.detailsLoaded) resolveTrackDetails(next).catch(() => {})
-  }, [buildUrls, showToast, startSource])
+    const upcoming = list[idx + 1]
+    if (upcoming && !upcoming.detailsLoaded) {
+      resolveTrackDetails(upcoming).catch(() => {})
+    }
+    const afterNext = list[idx + 2]
+    if (afterNext && !afterNext.detailsLoaded) {
+      resolveTrackDetails(afterNext).catch(() => {})
+    }
+
+    if (list.length - 1 - idx <= 2 && stateRef.current.repeat === 'none') {
+      replenishRadio(list[list.length - 1] || track)
+    }
+
+    await playPromise
+  }, [buildUrls, replenishRadio, showToast, startSource])
 
   const playQueue = useCallback((tracks, startIndex = 0) => {
     setQueue(tracks)
@@ -139,26 +217,23 @@ export function usePlayer({ showToast }) {
       }
       const curr = q[cIdx]
       if (curr?.id) {
-        showToast('Radio: Finding similar songs...')
-        try {
-          const res = await fetch(apiUrl(`/api/songs/${encodeURIComponent(curr.id)}/suggestions?limit=10`))
-          if (res.ok) {
-            const json = await res.json()
-            const suggestions = (json.data || []).map(normalizeTrack).filter(Boolean)
-            if (suggestions.length > 0) {
-              const updated = [...q, ...suggestions]
-              setQueue(updated)
-              playAtIndex(q.length, updated)
-              return
-            }
-          }
-        } catch {}
+        const added = await (radioPromiseRef.current || replenishRadio(curr))
+        const latestQueue = stateRef.current.queue
+        if (latestQueue.length > q.length || (added && added.length > 0)) {
+          playAtIndex(cIdx + 1, latestQueue)
+          return
+        }
+        // If all similar songs have already been played, keep playing continuously from pool
+        if (latestQueue.length > 1) {
+          playAtIndex(0, latestQueue)
+          return
+        }
       }
       setIsPlaying(false)
       return
     }
     playAtIndex(nextIdx)
-  }, [playAtIndex, showToast])
+  }, [playAtIndex, replenishRadio])
 
   const playPrev = useCallback(() => {
     const audio = audioRef.current
@@ -228,10 +303,33 @@ export function usePlayer({ showToast }) {
     const audio = audioRef.current
     audio.volume = stateRef.current.volume
 
+    const syncMediaPosition = () => {
+      if (!('mediaSession' in navigator) || typeof navigator.mediaSession.setPositionState !== 'function') return
+      const duration = audio.duration
+      const position = audio.currentTime
+      if (Number.isFinite(duration) && duration > 0 && Number.isFinite(position) && position >= 0 && position <= duration) {
+        try {
+          navigator.mediaSession.setPositionState({
+            duration,
+            playbackRate: audio.playbackRate || 1,
+            position
+          })
+        } catch {}
+      }
+    }
+
     const onWaiting = () => setIsBuffering(true)
     const onCanPlay = () => setIsBuffering(false)
-    const onPlaying = () => { setIsPlaying(true); setIsBuffering(false) }
-    const onPause = () => setIsPlaying(false)
+    const onPlaying = () => {
+      consecutiveErrorsRef.current = 0
+      setIsPlaying(true)
+      setIsBuffering(false)
+      syncMediaPosition()
+    }
+    const onPause = () => {
+      setIsPlaying(false)
+      syncMediaPosition()
+    }
     const onEnded = () => {
       setIsBuffering(false)
       if (stateRef.current.repeat === 'one') {
@@ -249,6 +347,11 @@ export function usePlayer({ showToast }) {
         actionsRef.current.startSource(fb.urls[fb.index], audio.currentTime || 0)
         return
       }
+      consecutiveErrorsRef.current += 1
+      if (stateRef.current.queue.length > 1 && consecutiveErrorsRef.current < 3) {
+        actionsRef.current.playNext()
+        return
+      }
       setIsBuffering(false)
       setIsPlaying(false)
       actionsRef.current.showToast('Stream unavailable for this track', true)
@@ -261,6 +364,9 @@ export function usePlayer({ showToast }) {
     audio.addEventListener('pause', onPause)
     audio.addEventListener('ended', onEnded)
     audio.addEventListener('error', onError)
+    audio.addEventListener('loadedmetadata', syncMediaPosition)
+    audio.addEventListener('durationchange', syncMediaPosition)
+    audio.addEventListener('seeked', syncMediaPosition)
 
     return () => {
       audio.removeEventListener('loadstart', onWaiting)
@@ -270,6 +376,9 @@ export function usePlayer({ showToast }) {
       audio.removeEventListener('pause', onPause)
       audio.removeEventListener('ended', onEnded)
       audio.removeEventListener('error', onError)
+      audio.removeEventListener('loadedmetadata', syncMediaPosition)
+      audio.removeEventListener('durationchange', syncMediaPosition)
+      audio.removeEventListener('seeked', syncMediaPosition)
     }
   }, [])
 
