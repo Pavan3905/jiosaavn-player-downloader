@@ -280,14 +280,17 @@ export function usePlayer({ showToast }) {
 
   useEffect(() => {
     if (!('mediaSession' in navigator) || !currentTrack) return
+    const thumb = currentTrack.image || currentTrack.coverImage
+    const cover = currentTrack.coverImage || currentTrack.image
+    const artwork = [
+      thumb && { src: thumb, sizes: '150x150', type: 'image/jpeg' },
+      cover && { src: cover, sizes: '500x500', type: 'image/jpeg' }
+    ].filter(Boolean)
     navigator.mediaSession.metadata = new MediaMetadata({
       title: currentTrack.name || 'Untitled',
       artist: currentTrack.artist || 'Various Artists',
       album: currentTrack.album?.name || 'Single',
-      artwork: [
-        { src: currentTrack.image || '', sizes: '150x150', type: 'image/jpeg' },
-        { src: currentTrack.coverImage || currentTrack.image || '', sizes: '500x500', type: 'image/jpeg' }
-      ]
+      artwork
     })
   }, [currentTrack])
 

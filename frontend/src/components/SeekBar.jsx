@@ -3,12 +3,13 @@ import { formatDuration } from '../utils/helpers.js'
 
 const WAVE_PERIOD = 24
 const WAVE_AMPLITUDE = 3.2
+const WAVE_SVG_WIDTH = 960
 
 function buildWavePath(width, amplitude) {
   if (width <= 0) return 'M 0 6'
   let d = 'M 0 6'
   const step = 4
-  for (let x = step; x <= width + step; x += step) {
+  for (let x = step; x <= width + WAVE_PERIOD; x += step) {
     const y = 6 + Math.sin((x / WAVE_PERIOD) * Math.PI * 2) * amplitude
     d += ` L ${x} ${y.toFixed(2)}`
   }
@@ -59,7 +60,7 @@ export function SeekBar({ currentTime, duration, isPlaying = false, onSeek, clas
   }
 
   const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
-  const wavePath = useMemo(() => buildWavePath(600, WAVE_AMPLITUDE), [])
+  const wavePath = useMemo(() => buildWavePath(WAVE_SVG_WIDTH, WAVE_AMPLITUDE), [])
 
   return (
     <div className={`seek-row ${className}`}>
@@ -83,7 +84,13 @@ export function SeekBar({ currentTime, duration, isPlaying = false, onSeek, clas
         <div className="seek-rail" />
         <div className="seek-wave-clip" style={{ width: `${pct}%` }}>
           {isPlaying ? (
-            <svg className="seek-wave-svg" viewBox="0 0 600 12" preserveAspectRatio="none" aria-hidden="true">
+            <svg
+              className="seek-wave-svg"
+              width={WAVE_SVG_WIDTH}
+              height={12}
+              viewBox={`0 0 ${WAVE_SVG_WIDTH} 12`}
+              aria-hidden="true"
+            >
               <path d={wavePath} fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
             </svg>
           ) : (

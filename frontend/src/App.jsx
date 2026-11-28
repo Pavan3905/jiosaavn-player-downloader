@@ -355,7 +355,7 @@ export default function App() {
     } finally {
       setDownloadingIds((p) => { const n = new Set(p); n.delete(track.id); return n })
     }
-  }, [downloadingIds, player.stateRef, showToast])
+  }, [downloadingIds, showToast])
 
   const handleDownloadAll = async () => {
     if (!tracks.length || isDownloadingAll) return
