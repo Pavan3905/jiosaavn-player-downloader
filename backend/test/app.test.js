@@ -2,7 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import app from '../src/app.js'
 import { rankSongs, pickTopResult, getReleaseTimestamp } from '../src/modules/search/helpers/search-rank.helper.js'
+import { pickBestLrclibMatch } from '../src/modules/songs/services/song.service.js'
 import { parseLrcLyrics, normalizeTrack, getAudioCandidates } from '../../frontend/src/utils/helpers.js'
+import { tagMp4 } from '../../frontend/src/utils/audioTagger.js'
 
 test('API health root returns music API banner', async () => {
   const res = await app.request('/')
@@ -96,4 +98,54 @@ test('normalizeTrack & getAudioCandidates prioritize 320kbps and guard nulls', (
   assert.equal(track.name, 'Song & One')
   const candidates = getAudioCandidates(track, '320kbps')
   assert.equal(candidates[0].quality, '320kbps')
+  assert.equal(candidates[1].quality, '96kbps')
+})
+
+test('GET /api/albums and /api/artists reject missing id and link with 400', async () => {
+  const albumRes = await app.request('/api/albums')
+  assert.equal(albumRes.status, 400)
+  const artistRes = await app.request('/api/artists')
+  assert.equal(artistRes.status, 400)
+})
+
+test('pickBestLrclibMatch rejects wrong-duration songs and picks closest synced lyrics', () => {
+  const chosen = pickBestLrclibMatch([
+    { duration: 95, syncedLyrics: '[00:05.00]Wrong short ringtone' },
+    { duration: 242, plainLyrics: 'Plain lyrics exactish' },
+    { duration: 241, syncedLyrics: '[00:10.00]Correct synced line' }
+  ], 240)
+  assert.ok(chosen)
+  assert.match(chosen.syncedLyrics, /Correct synced line/)
+
+  const none = pickBestLrclibMatch([{ duration: 80, syncedLyrics: '[00:01.00]Mismatch' }], 240)
+  assert.equal(none, null)
+})
+
+test('tagMp4 rejects invalid container and embeds metadata into valid moov container', () => {
+  assert.throws(() => tagMp4(new Uint8Array([1, 2, 3, 4]), { title: 'X' }), /Invalid audio container/)
+
+  const makeBox = (type, payloadSize = 0) => {
+    const out = new Uint8Array(8 + payloadSize)
+    new DataView(out.buffer).setUint32(0, out.length)
+    for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i)
+    return out
+  }
+  const ftyp = makeBox('ftyp', 4)
+  const moov = makeBox('moov', 8)
+  const mdat = makeBox('mdat', 8)
+  const combined = new Uint8Array(ftyp.length + moov.length + mdat.length)
+  combined.set(ftyp, 0)
+  combined.set(moov, ftyp.length)
+  combined.set(mdat, ftyp.length + moov.length)
+
+  const tagged = tagMp4(combined, {
+    title: 'Test Track',
+    artist: 'Tester',
+    album: 'Single',
+    cover: new Uint8Array([0xff, 0xd8, 0xff]),
+    coverType: 13
+  })
+  const text = new TextDecoder().decode(tagged)
+  assert.ok(text.includes('Test Track'))
+  assert.ok(text.includes('Tester'))
 })

@@ -37,6 +37,7 @@ export default function App() {
   const homeCacheRef = useRef(null)
   const loadingMoreRef = useRef(false)
   const sentinelRef = useRef(null)
+  const collectionReqRef = useRef(0)
 
   const [theme, setTheme] = useState(() => (
     window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
@@ -276,6 +277,7 @@ export default function App() {
   }, [isLoading, hasMore, activeCollection, searchQuery, page, searchType, runSearch])
 
   const openCollection = useCallback(async (id, type = 'playlists', { fromHistory = false } = {}) => {
+    const reqId = ++collectionReqRef.current
     window.scrollTo({ top: 0, behavior: 'instant' })
     setIsLoading(true)
     setLoadError('')
@@ -283,6 +285,7 @@ export default function App() {
 
     try {
       const data = await fetchCollectionCached(id, type)
+      if (collectionReqRef.current !== reqId) return
       const list = (type === 'artists' ? data.topSongs : data.songs) || []
       const normalized = list.map(normalizeTrack).filter(Boolean)
       const imgUrl = (Array.isArray(data.image) && data.image.at(-1)?.url) || (typeof data.image === 'string' ? data.image : '') || ''
@@ -304,15 +307,18 @@ export default function App() {
         description: decodeHtmlEntities(data.description || '')
       })
       setTracks(normalized)
-      player.setQueue(normalized)
       setHasMore(false)
       window.scrollTo({ top: 0, behavior: 'instant' })
     } catch (err) {
-      showToast(err.message || 'Could not load collection', true)
+      if (collectionReqRef.current === reqId) {
+        showToast(err.message || 'Could not load collection', true)
+      }
     } finally {
-      setIsLoading(false)
+      if (collectionReqRef.current === reqId) {
+        setIsLoading(false)
+      }
     }
-  }, [cards, player, showToast])
+  }, [cards, showToast])
 
   const playCollectionQuick = useCallback(async (id, type = 'playlists') => {
     try {
@@ -328,6 +334,7 @@ export default function App() {
 
   useEffect(() => {
     const onPop = (e) => {
+      collectionReqRef.current += 1
       const col = e.state?.appCollection
       if (col) return openCollection(col.id, col.type, { fromHistory: true })
       setActiveCollection(null)
@@ -344,7 +351,12 @@ export default function App() {
     setDownloadingIds((p) => new Set(p).add(track.id))
     showToast(`Downloading “${track.name}”...`)
     try {
-      await downloadTrackWithMetadata(track, 'embed', () => {}, '320kbps')
+      await downloadTrackWithMetadata(
+        track,
+        'embed',
+        (stage) => showToast(`${track.name}: ${stage}`),
+        '320kbps'
+      )
       showToast(`✓ Saved “${track.name}”`)
     } catch (err) {
       showToast(err.message || 'Download failed', true)

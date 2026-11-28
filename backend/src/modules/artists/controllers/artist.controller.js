@@ -32,9 +32,9 @@ export class ArtistController {
                         .transform((value) => value?.match(/jiosaavn\.com\/artist\/[^/]+\/([^/]+)$/)?.[1])
                         .openapi({
                         title: 'Artist Link',
-                        description: 'A direct link to the artist on JioSaavn',
+                        description: 'Direct URL to an artist',
                         type: 'string',
-                        example: 'https://www.jiosaavn.com/artist/dua-lipa-songs/r-OWIKgpX2I_'
+                        example: 'https://example.com/artist/dua-lipa-songs/r-OWIKgpX2I_'
                     }),
                     page: z.string().pipe(z.coerce.number()).optional().openapi({
                         title: 'Page number',
@@ -90,6 +90,9 @@ export class ArtistController {
             }
         }), async (ctx) => {
             const { link, id, page = 0, sortBy = 'popularity', sortOrder = 'asc', songCount = 10, albumCount = 10 } = ctx.req.valid('query');
+            if (!link && !id) {
+                return ctx.json({ success: false, message: 'Either artist ID or link is required' }, 400);
+            }
             const response = link
                 ? await this.artistService.getArtistByLink({ token: link, page, songCount, albumCount, sortBy, sortOrder })
                 : await this.artistService.getArtistById({ artistId: id, page, songCount, albumCount, sortBy, sortOrder });

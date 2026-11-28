@@ -46,13 +46,14 @@ export function usePlayer({ showToast }) {
     const audio = audioRef.current
     setIsBuffering(true)
     audio.src = url
-    if (resumeTime > 0) {
-      audio.addEventListener('loadedmetadata', () => {
-        if (Number.isFinite(audio.duration) && resumeTime < audio.duration) {
-          audio.currentTime = resumeTime
+    audio.onloadedmetadata = resumeTime > 0
+      ? () => {
+          if (audio.src === url && Number.isFinite(audio.duration) && resumeTime < audio.duration) {
+            audio.currentTime = resumeTime
+          }
+          audio.onloadedmetadata = null
         }
-      }, { once: true })
-    }
+      : null
     const promise = audio.play()
     playPromiseRef.current = promise
     try {
@@ -112,7 +113,15 @@ export function usePlayer({ showToast }) {
         const seen = new Set(prev.map((t) => t.id))
         added = additions.filter((t) => !seen.has(t.id))
         if (!added.length) return prev
-        const nextQueue = [...prev, ...added]
+        let nextQueue = [...prev, ...added]
+        // Trim stale already-played tracks if queue grows very long during continuous sessions
+        if (nextQueue.length > 80 && stateRef.current.currentIndex > 30) {
+          const drop = stateRef.current.currentIndex - 20
+          nextQueue = nextQueue.slice(drop)
+          const adjustedIdx = stateRef.current.currentIndex - drop
+          stateRef.current.currentIndex = adjustedIdx
+          setCurrentIndex(adjustedIdx)
+        }
         stateRef.current.queue = nextQueue
         return nextQueue
       })
@@ -207,8 +216,21 @@ export function usePlayer({ showToast }) {
     const { queue: q, currentIndex: cIdx, shuffle: shuf, repeat: rep } = stateRef.current
     if (!q.length) return
 
-    let nextIdx = shuf && q.length > 1 ? Math.floor(Math.random() * q.length) : cIdx + 1
-    if (shuf && q.length > 1 && nextIdx === cIdx) nextIdx = (nextIdx + 1) % q.length
+    let nextIdx = cIdx + 1
+    if (shuf && q.length > 1) {
+      const unplayedIndices = []
+      for (let i = 0; i < q.length; i++) {
+        if (i !== cIdx && !playedIdsRef.current.has(q[i].id)) unplayedIndices.push(i)
+      }
+      if (unplayedIndices.length > 0) {
+        nextIdx = unplayedIndices[Math.floor(Math.random() * unplayedIndices.length)]
+      } else if (rep === 'none') {
+        nextIdx = q.length
+      } else {
+        nextIdx = Math.floor(Math.random() * q.length)
+        if (nextIdx === cIdx) nextIdx = (nextIdx + 1) % q.length
+      }
+    }
 
     if (nextIdx >= q.length) {
       if (rep === 'all') {
@@ -219,11 +241,11 @@ export function usePlayer({ showToast }) {
       if (curr?.id) {
         const added = await (radioPromiseRef.current || replenishRadio(curr))
         const latestQueue = stateRef.current.queue
-        if (latestQueue.length > q.length || (added && added.length > 0)) {
-          playAtIndex(cIdx + 1, latestQueue)
+        if (added && added.length > 0) {
+          const addedIdx = Math.max(0, latestQueue.length - added.length)
+          playAtIndex(addedIdx, latestQueue)
           return
         }
-        // If all similar songs have already been played, keep playing continuously from pool
         if (latestQueue.length > 1) {
           playAtIndex(0, latestQueue)
           return

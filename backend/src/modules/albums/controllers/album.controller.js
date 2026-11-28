@@ -14,7 +14,7 @@ export class AlbumController {
             path: '/albums',
             tags: ['Album'],
             summary: 'Retrieve an album by ID or link',
-            description: 'Retrieve an album by providing either an ID or a direct link to the album on JioSaavn.',
+            description: 'Retrieve an album by providing either an ID or a direct source link.',
             operationId: 'getAlbumByIdOrLink',
             request: {
                 query: z.object({
@@ -32,10 +32,10 @@ export class AlbumController {
                         .transform((value) => value?.match(/jiosaavn\.com\/album\/[^/]+\/([^/]+)$/)?.[1])
                         .openapi({
                         title: 'Album Link',
-                        description: 'A direct link to the album on JioSaavn',
+                        description: 'Direct URL to an album',
                         type: 'string',
-                        example: 'https://www.jiosaavn.com/album/future-nostalgia/ITIyo-GDr7A_',
-                        default: 'https://www.jiosaavn.com/album/future-nostalgia/ITIyo-GDr7A_'
+                        example: 'https://example.com/album/future-nostalgia/ITIyo-GDr7A_',
+                        default: 'https://example.com/album/future-nostalgia/ITIyo-GDr7A_'
                     })
                 })
             },
@@ -63,6 +63,9 @@ export class AlbumController {
             }
         }), async (ctx) => {
             const { id, link } = ctx.req.valid('query');
+            if (!id && !link) {
+                return ctx.json({ success: false, message: 'Either album ID or link is required' }, 400);
+            }
             const response = link ? await this.albumService.getAlbumByLink(link) : await this.albumService.getAlbumById(id);
             return ctx.json({ success: true, data: response });
         });

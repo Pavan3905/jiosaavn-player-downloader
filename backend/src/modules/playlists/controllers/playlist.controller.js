@@ -14,7 +14,7 @@ export class PlaylistController {
             path: '/playlists',
             tags: ['Playlist'],
             summary: 'Retrieve a playlist by ID or link',
-            description: 'Retrieve a playlist by providing either an ID or a direct link to the playlist on JioSaavn.',
+            description: 'Retrieve a playlist by providing either an ID or a direct source link.',
             operationId: 'getPlaylistByIdOrLink',
             request: {
                 query: z.object({
@@ -36,10 +36,10 @@ export class PlaylistController {
                     })
                         .openapi({
                         title: 'Playlist Link',
-                        description: 'A direct link to the playlist on JioSaavn',
+                        description: 'Direct URL to a playlist',
                         type: 'string',
-                        example: 'https://www.jiosaavn.com/featured/its-indie-english/AMoxtXyKHoU_',
-                        default: 'https://www.jiosaavn.com/featured/its-indie-english/AMoxtXyKHoU_'
+                        example: 'https://example.com/featured/its-indie-english/AMoxtXyKHoU_',
+                        default: 'https://example.com/featured/its-indie-english/AMoxtXyKHoU_'
                     }),
                     page: z.string().pipe(z.coerce.number()).optional().openapi({
                         title: 'Page Number',

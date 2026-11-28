@@ -2,21 +2,50 @@ import { Endpoints } from '../../../common/constants/index.js';
 import { useFetch } from '../../../common/helpers/index.js';
 import { CreateSongStationUseCase, GetSongByIdUseCase, GetSongByLinkUseCase, GetSongSuggestionsUseCase } from '../use-cases/index.js';
 
-const cleanTitleForLyrics = (title = '') =>
-    title
+const decodeHtmlText = (str = '') =>
+    String(str)
         .replace(/&quot;/g, '"')
         .replace(/&amp;/g, '&')
         .replace(/&#0?39;/g, "'")
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .trim();
+
+const cleanTitleForLyrics = (title = '') =>
+    decodeHtmlText(title)
         .replace(/\s*\((?:From|Feat\.?|feat\.?|With|Original|Remix|Unplugged|Reprise|Version)[^)]*\)/gi, '')
         .replace(/\s*\[[^\]]*\]/g, '')
         .replace(/\s*-\s*(?:From|Remix|Single|Acoustic|Live).*$/i, '')
         .trim();
 
+export const pickBestLrclibMatch = (list, targetDuration = 0) => {
+    if (!Array.isArray(list) || !list.length) return null;
+    const valid = list.filter((item) => {
+        if (!item?.syncedLyrics && !item?.plainLyrics) return false;
+        if (targetDuration > 0 && Number.isFinite(Number(item.duration)) && Number(item.duration) > 0) {
+            return Math.abs(Number(item.duration) - targetDuration) <= 15;
+        }
+        return true;
+    });
+    if (!valid.length) return null;
+
+    return [...valid].sort((a, b) => {
+        const syncedDiff = Number(Boolean(b.syncedLyrics)) - Number(Boolean(a.syncedLyrics));
+        if (syncedDiff !== 0) return syncedDiff;
+        if (targetDuration > 0) {
+            const da = Math.abs((Number(a.duration) || targetDuration) - targetDuration);
+            const db = Math.abs((Number(b.duration) || targetDuration) - targetDuration);
+            return da - db;
+        }
+        return 0;
+    })[0];
+};
+
 const fetchLrclibLyrics = async (song) => {
-    const rawTitle = song?.name || '';
+    const rawTitle = decodeHtmlText(song?.name || '');
     const cleanedTitle = cleanTitleForLyrics(rawTitle);
-    const primaryArtist = song?.artists?.primary?.[0]?.name || '';
-    const albumName = song?.album?.name || '';
+    const primaryArtist = decodeHtmlText(song?.artists?.primary?.[0]?.name || '');
+    const albumName = cleanTitleForLyrics(song?.album?.name || '');
     const duration = Number(song?.duration) || 0;
 
     const tryGet = async (trackName, artistName) => {
@@ -24,7 +53,7 @@ const fetchLrclibLyrics = async (song) => {
         const url = new URL('https://lrclib.net/api/get');
         url.searchParams.set('track_name', trackName);
         url.searchParams.set('artist_name', artistName);
-        if (albumName && albumName !== 'Single') url.searchParams.set('album_name', cleanTitleForLyrics(albumName));
+        if (albumName && albumName !== 'Single') url.searchParams.set('album_name', albumName);
         if (duration > 0) url.searchParams.set('duration', String(duration));
         try {
             const res = await fetch(url.toString(), {
@@ -50,17 +79,19 @@ const fetchLrclibLyrics = async (song) => {
             });
             if (!res.ok) return null;
             const list = await res.json();
-            if (!Array.isArray(list) || !list.length) return null;
-            const withSynced = list.find((item) => item?.syncedLyrics);
-            return withSynced || list.find((item) => item?.plainLyrics) || null;
+            return pickBestLrclibMatch(list, duration);
         } catch {
             return null;
         }
     };
 
-    let match = await tryGet(cleanedTitle || rawTitle, primaryArtist);
+    const titleCandidate = cleanedTitle || rawTitle;
+    let match = await tryGet(titleCandidate, primaryArtist);
+    if (!match && primaryArtist) {
+        match = await trySearch(`${titleCandidate} ${primaryArtist}`.trim());
+    }
     if (!match) {
-        match = await trySearch(`${cleanedTitle || rawTitle} ${primaryArtist}`.trim());
+        match = await trySearch(titleCandidate);
     }
     if (!match) return null;
 
@@ -113,7 +144,11 @@ export class SongService {
             return lrclibResult;
         }
         if (saavnResult?.lyrics) {
-            return { ...saavnResult, synced: false };
+            return {
+                ...saavnResult,
+                lyrics_copyright: decodeHtmlText(saavnResult.lyrics_copyright || ''),
+                synced: false
+            };
         }
         if (lrclibResult?.lyrics) {
             return lrclibResult;

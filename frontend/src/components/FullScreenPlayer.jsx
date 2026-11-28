@@ -128,7 +128,7 @@ export function FullScreenPlayer({
         const dx = t.clientX - touchRef.current.x
         const elapsed = Date.now() - touchRef.current.t
         if (elapsed >= 800) return
-        if (dy > 45 && Math.abs(dy) > Math.abs(dx)) {
+        if (dy > 45 && Math.abs(dy) > Math.abs(dx) && e.currentTarget.scrollTop <= 2) {
           onClose()
         } else if (tab === 'artwork' && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.2) {
           if (dx < 0) onPlayNext?.()

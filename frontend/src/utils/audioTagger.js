@@ -1,4 +1,4 @@
-import { cleanLyrics, createLrcFile, getAudioUrlFromTrack, normalizeTrack, apiUrl } from './helpers.js'
+import { cleanLyrics, createLrcFile, getAudioCandidates, normalizeTrack, apiUrl } from './helpers.js'
 
 function readAtoms(bytes, start, end) {
   const atoms = []
@@ -250,21 +250,53 @@ export async function resolveTrackDetails(track) {
 }
 
 export async function downloadTrackWithMetadata(track, lyricsMode = 'embed', onProgress = () => {}, quality = '320kbps') {
-  onProgress('Loading song details...')
+  onProgress('Loading track info...')
   await resolveTrackDetails(track)
 
-  const audioUrl = getAudioUrlFromTrack(track, quality)
-  if (!audioUrl) throw new Error('No audio URL found for download')
+  const candidates = getAudioCandidates(track, quality)
+  if (!candidates.length) throw new Error('No audio URL found for download')
 
-  const imgUrl = track.coverImage || track.image
-  if (!imgUrl) throw new Error('Cover art is not available for this song.')
+  const imgUrl = track.coverImage || track.image || ''
 
-  onProgress('Downloading audio, artwork & lyrics...')
+  onProgress('Downloading audio & artwork...')
 
   const shouldFetchLyrics = lyricsMode !== 'none' && track.hasLyrics !== false
-  const [audioRes, imgRes, lyricsContent] = await Promise.all([
-    fetch(apiUrl('/api/download?url=' + encodeURIComponent(audioUrl) + '&filename=track.m4a')),
-    fetch(apiUrl('/api/download?url=' + encodeURIComponent(imgUrl) + '&filename=cover')),
+
+  const fetchAudioWithFallback = async () => {
+    for (const candidate of candidates) {
+      try {
+        const res = await fetch(apiUrl('/api/download?url=' + encodeURIComponent(candidate.url) + '&filename=track.m4a'))
+        if (res.ok) {
+          const buf = await res.arrayBuffer()
+          if (buf.byteLength >= 12) return new Uint8Array(buf)
+        }
+      } catch {}
+    }
+    throw new Error('Unable to download audio stream from available bitrates.')
+  }
+
+  const fetchCoverSafe = async () => {
+    if (!imgUrl) return null
+    try {
+      const res = await fetch(apiUrl('/api/download?url=' + encodeURIComponent(imgUrl) + '&filename=cover'))
+      if (!res.ok) return null
+      const buf = new Uint8Array(await res.arrayBuffer())
+      const isPng = buf.length >= 8 &&
+        buf[0] === 0x89 && buf[1] === 0x50 &&
+        buf[2] === 0x4e && buf[3] === 0x47 &&
+        buf[4] === 0x0d && buf[5] === 0x0a &&
+        buf[6] === 0x1a && buf[7] === 0x0a
+      const isJpeg = buf.length >= 3 &&
+        buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff
+      return isPng ? { bytes: buf, type: 14 } : isJpeg ? { bytes: buf, type: 13 } : null
+    } catch {
+      return null
+    }
+  }
+
+  const [audioBytes, coverInfo, lyricsContent] = await Promise.all([
+    fetchAudioWithFallback(),
+    fetchCoverSafe(),
     shouldFetchLyrics
       ? fetch(apiUrl('/api/songs/' + encodeURIComponent(track.id) + '/lyrics'))
           .then(async (lyrRes) => {
@@ -276,58 +308,44 @@ export async function downloadTrackWithMetadata(track, lyricsMode = 'embed', onP
       : Promise.resolve('')
   ])
 
-  if (!audioRes.ok) throw new Error('Unable to download audio stream (' + audioRes.status + ').')
-  if (!imgRes.ok) throw new Error('Unable to download cover art (' + imgRes.status + ').')
-
-  const [audioBuffer, imgBuffer] = await Promise.all([
-    audioRes.arrayBuffer(),
-    imgRes.arrayBuffer()
-  ])
-
-  const audioBytes = new Uint8Array(audioBuffer)
-  if (audioBytes.length < 12) throw new Error('Incomplete audio file received.')
-  const imgBytes = new Uint8Array(imgBuffer)
-
-  const isPng = imgBytes.length >= 8 &&
-    imgBytes[0] === 0x89 && imgBytes[1] === 0x50 &&
-    imgBytes[2] === 0x4e && imgBytes[3] === 0x47 &&
-    imgBytes[4] === 0x0d && imgBytes[5] === 0x0a &&
-    imgBytes[6] === 0x1a && imgBytes[7] === 0x0a
-  const isJpeg = imgBytes.length >= 3 &&
-    imgBytes[0] === 0xff && imgBytes[1] === 0xd8 && imgBytes[2] === 0xff
-
-  if (!isPng && !isJpeg) throw new Error('The cover image is not a supported JPEG or PNG file.')
-  const coverType = isPng ? 14 : 13
   const lyricsUnavailable = !lyricsContent
+  let finalBytes = audioBytes
 
-  onProgress('Tagging MP4 container with artwork & metadata...')
-  const tagged = await tagMp4InWorker(audioBytes, {
-    title: track.name || 'Untitled',
-    artist: track.artist || 'Various Artists',
-    albumArtist: track.artist || 'Various Artists',
-    album: (track.album && track.album.name) || 'Single',
-    year: track.year || '',
-    releaseDate: track.releaseDate || track.year || '',
-    label: track.label || '',
-    copyright: track.copyright || '',
-    language: track.language || '',
-    playCount: track.playCount,
-    explicitContent: Boolean(track.explicitContent),
-    trackId: track.id || '',
-    trackUrl: track.url || '',
-    albumId: (track.album && track.album.id) || '',
-    albumUrl: (track.album && track.album.url) || '',
-    duration: track.duration || '',
-    type: track.type || 'song',
-    featuredArtists: track.featuredArtists || '',
-    allArtists: track.allArtists || '',
-    lyricsId: track.lyricsId || '',
-    lyrics: lyricsMode === 'embed' ? createLrcFile(lyricsContent, track) : '',
-    cover: imgBytes,
-    coverType
-  })
+  if (coverInfo) {
+    onProgress('Embedding cover & metadata...')
+    try {
+      finalBytes = await tagMp4InWorker(audioBytes, {
+        title: track.name || 'Untitled',
+        artist: track.artist || 'Various Artists',
+        albumArtist: track.artist || 'Various Artists',
+        album: (track.album && track.album.name) || 'Single',
+        year: track.year || '',
+        releaseDate: track.releaseDate || track.year || '',
+        label: track.label || '',
+        copyright: track.copyright || '',
+        language: track.language || '',
+        playCount: track.playCount,
+        explicitContent: Boolean(track.explicitContent),
+        trackId: track.id || '',
+        trackUrl: track.url || '',
+        albumId: (track.album && track.album.id) || '',
+        albumUrl: (track.album && track.album.url) || '',
+        duration: track.duration || '',
+        type: track.type || 'song',
+        featuredArtists: track.featuredArtists || '',
+        allArtists: track.allArtists || '',
+        lyricsId: track.lyricsId || '',
+        lyrics: lyricsMode === 'embed' ? createLrcFile(lyricsContent, track) : '',
+        cover: coverInfo.bytes,
+        coverType: coverInfo.type
+      })
+    } catch {
+      // Save untagged M4A if worker tagging rejects a malformed container
+      finalBytes = audioBytes
+    }
+  }
 
-  const blob = new Blob([tagged], { type: 'audio/mp4' })
+  const blob = new Blob([finalBytes], { type: 'audio/mp4' })
   const safeStem = (track.name + ' - ' + track.artist)
     .normalize('NFKC')
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ')
@@ -345,18 +363,6 @@ export async function downloadTrackWithMetadata(track, lyricsMode = 'embed', onP
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(audioObjectUrl), 60000)
-
-  if (lyricsMode === 'separate' && lyricsContent) {
-    const lrcBlob = new Blob([createLrcFile(lyricsContent, track)], { type: 'text/plain;charset=utf-8' })
-    const lrcObjectUrl = URL.createObjectURL(lrcBlob)
-    const lrcA = document.createElement('a')
-    lrcA.href = lrcObjectUrl
-    lrcA.download = safeName.replace(/\.m4a$/, '.lrc')
-    document.body.appendChild(lrcA)
-    lrcA.click()
-    lrcA.remove()
-    setTimeout(() => URL.revokeObjectURL(lrcObjectUrl), 60000)
-  }
 
   return { lyricsUnavailable }
 }
