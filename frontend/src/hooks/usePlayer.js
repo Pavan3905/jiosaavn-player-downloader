@@ -4,7 +4,7 @@ import { resolveTrackDetails } from '../utils/audioTagger.js'
 
 const HIGHEST_QUALITY = '320kbps'
 
-export function usePlayer({ showToast }) {
+export function usePlayer({ showToast, persistKey = '' }) {
   const audioRef = useRef(null)
   if (!audioRef.current) {
     const audio = new Audio()
@@ -37,6 +37,49 @@ export function usePlayer({ showToast }) {
   useEffect(() => {
     stateRef.current = { queue, currentIndex, currentTrack, repeat, shuffle, volume, sleepTimerMode }
   }, [queue, currentIndex, currentTrack, repeat, shuffle, volume, sleepTimerMode])
+
+  useEffect(() => {
+    const audio = audioRef.current
+    if (!persistKey) {
+      audio.pause()
+      audio.removeAttribute('src')
+      audio.load()
+      setQueue([])
+      setCurrentIndex(-1)
+      setCurrentTrack(null)
+      setIsPlaying(false)
+      setIsBuffering(false)
+      return
+    }
+    try {
+      const raw = localStorage.getItem(persistKey)
+      if (!raw) return
+      const saved = JSON.parse(raw)
+      const list = Array.isArray(saved?.queue) ? saved.queue.filter((t) => t?.id) : []
+      const idx = Number.isInteger(saved?.currentIndex) ? saved.currentIndex : 0
+      if (list.length > 0 && idx >= 0 && idx < list.length) {
+        setQueue(list)
+        setCurrentIndex(idx)
+        setCurrentTrack(list[idx])
+      }
+      if (typeof saved?.volume === 'number' && Number.isFinite(saved.volume)) {
+        const clamped = Math.max(0, Math.min(1, saved.volume))
+        audio.volume = clamped
+        setVolume(clamped)
+      }
+    } catch {}
+  }, [persistKey])
+
+  useEffect(() => {
+    if (!persistKey || !currentTrack?.id) return
+    try {
+      localStorage.setItem(persistKey, JSON.stringify({
+        currentIndex: Math.max(0, currentIndex),
+        volume,
+        queue: queue.slice(0, 30)
+      }))
+    } catch {}
+  }, [persistKey, currentTrack, currentIndex, queue, volume])
 
   const buildUrls = useCallback((track) => {
     const urls = []
@@ -200,7 +243,8 @@ export function usePlayer({ showToast }) {
   const togglePlayPause = useCallback(() => {
     const audio = audioRef.current
     if (!audio.src) {
-      if (stateRef.current.queue.length > 0) playAtIndex(0)
+      const targetIdx = stateRef.current.currentIndex >= 0 ? stateRef.current.currentIndex : 0
+      if (stateRef.current.queue.length > targetIdx) playAtIndex(targetIdx)
       return
     }
     if (audio.paused) {
