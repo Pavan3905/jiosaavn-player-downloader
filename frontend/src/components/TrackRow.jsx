@@ -1,5 +1,5 @@
 import React, { memo } from 'react'
-import { Play, Pause, Download, Loader2, ListPlus, ListStart, Check } from 'lucide-react'
+import { Play, Pause, Download, Loader2, ListPlus, ListStart, Check, Heart, FolderPlus, X } from 'lucide-react'
 import { formatDuration, FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
 
 export const TrackRow = memo(function TrackRow({
@@ -15,7 +15,11 @@ export const TrackRow = memo(function TrackRow({
   onDownload,
   onAlbumClick,
   isDownloading,
-  isDownloaded = false
+  isDownloaded = false,
+  isLiked = false,
+  onToggleLike,
+  onAddToPlaylist,
+  onRemoveFromPlaylist
 }) {
   const albumClickable = Boolean(track.album?.id)
 
@@ -104,6 +108,48 @@ export const TrackRow = memo(function TrackRow({
             aria-label={`Add ${track.name} to queue`}
           >
             <ListPlus size={15} />
+          </button>
+        )}
+        {onToggleLike && (
+          <button
+            type="button"
+            className={`row-action-btn heart-btn ${isLiked ? 'is-liked' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              onToggleLike(track)
+            }}
+            title={isLiked ? 'Unlike' : 'Like song'}
+            aria-label={isLiked ? `Unlike ${track.name}` : `Like ${track.name}`}
+          >
+            <Heart size={15} fill={isLiked ? 'currentColor' : 'none'} />
+          </button>
+        )}
+        {onAddToPlaylist && (
+          <button
+            type="button"
+            className="row-action-btn"
+            onClick={(e) => {
+              e.stopPropagation()
+              onAddToPlaylist(track)
+            }}
+            title="Add to playlist"
+            aria-label={`Add ${track.name} to playlist`}
+          >
+            <FolderPlus size={15} />
+          </button>
+        )}
+        {onRemoveFromPlaylist && (
+          <button
+            type="button"
+            className="row-action-btn row-remove-btn"
+            onClick={(e) => {
+              e.stopPropagation()
+              onRemoveFromPlaylist(track)
+            }}
+            title="Remove from playlist"
+            aria-label={`Remove ${track.name} from playlist`}
+          >
+            <X size={15} />
           </button>
         )}
         <button

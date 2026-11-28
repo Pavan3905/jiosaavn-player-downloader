@@ -6,6 +6,7 @@ import { prettyJSON } from 'hono/pretty-json';
 import { compress } from 'hono/compress';
 import { AlbumController, ArtistController, SearchController, SongController } from './modules/index.js';
 import { PlaylistController } from './modules/playlists/controllers/index.js';
+import { createLibraryRoutes } from './modules/library/library.routes.js';
 import { SearchService } from './modules/search/services/index.js';
 import { pickTopResult } from './modules/search/helpers/search-rank.helper.js';
 import { getHomeFeed } from './common/helpers/index.js';
@@ -89,6 +90,8 @@ export class App {
             route.initRoutes();
             this.app.route('/api', route.controller);
         });
+        // Authenticated user library (Firebase Auth + MongoDB)
+        this.app.route('/api/me', createLibraryRoutes());
         // Aggregated & cached home discovery feed
         this.app.get('/api/home', async (c) => {
             const refresh = c.req.query('refresh') === '1';
@@ -250,6 +253,10 @@ export class App {
 
         this.app.use('/api/*', async (c, next) => {
             await next();
+            if (c.req.path.startsWith('/api/me')) {
+                c.header('Cache-Control', 'private, no-store');
+                return;
+            }
             if (c.req.method === 'GET' && c.res.status === 200 && !c.res.headers.has('cache-control')) {
                 c.header('Cache-Control', 'public, max-age=60, s-maxage=3600, stale-while-revalidate=86400');
             }

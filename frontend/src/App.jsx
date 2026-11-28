@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Loader2, Play, RefreshCw, ArrowUpRight, ArrowLeft } from 'lucide-react'
+import { Loader2, Play, RefreshCw, ArrowUpRight, ArrowLeft, Heart, Plus, ListMusic } from 'lucide-react'
 import { Header } from './components/Header.jsx'
 import { TrackRow } from './components/TrackRow.jsx'
 import { MusicCard } from './components/MusicCard.jsx'
@@ -8,8 +8,11 @@ import { Player } from './components/Player.jsx'
 import { FullScreenPlayer } from './components/FullScreenPlayer.jsx'
 import { CollectionHero } from './components/CollectionHero.jsx'
 import { QueueDrawer } from './components/QueueDrawer.jsx'
+import { AccountModal } from './components/AccountModal.jsx'
+import { PlaylistModal } from './components/PlaylistModal.jsx'
 import { Toast } from './components/Toast.jsx'
 import { usePlayer } from './hooks/usePlayer.js'
+import { useAuthLibrary } from './hooks/useAuthLibrary.js'
 import {
   apiUrl,
   decodeHtmlEntities,
@@ -90,11 +93,18 @@ export default function App() {
   const [isFullScreen, setIsFullScreen] = useState(false)
   const [fsTab, setFsTab] = useState('artwork')
   const [isQueueOpen, setIsQueueOpen] = useState(false)
+  const [isAccountOpen, setIsAccountOpen] = useState(false)
+  const [playlistModal, setPlaylistModal] = useState({ open: false, track: null })
+
+  const library = useAuthLibrary({
+    showToast,
+    onRequireAuth: () => setIsAccountOpen(true)
+  })
 
   useEffect(() => {
-    document.body.style.overflow = (isFullScreen || isQueueOpen) ? 'hidden' : ''
+    document.body.style.overflow = (isFullScreen || isQueueOpen || isAccountOpen || playlistModal.open) ? 'hidden' : ''
     return () => { document.body.style.overflow = '' }
-  }, [isFullScreen, isQueueOpen])
+  }, [isFullScreen, isQueueOpen, isAccountOpen, playlistModal.open])
 
   useEffect(() => {
     if (!activeCollection) {
@@ -294,9 +304,68 @@ export default function App() {
   const openCollection = useCallback(async (id, type = 'playlists', { fromHistory = false } = {}) => {
     const reqId = ++collectionReqRef.current
     window.scrollTo({ top: 0, behavior: 'instant' })
-    setIsLoading(true)
     setLoadError('')
     if (cards.length > 0) setCachedCards(cards)
+
+    if (type === 'liked') {
+      if (!library.user) {
+        library.ensureSignedIn()
+        return
+      }
+      if (!fromHistory) {
+        window.history.replaceState({ ...window.history.state, appScrollY: window.scrollY }, '', window.location.href)
+        window.history.pushState({ ...window.history.state, appCollection: { id: 'liked', type: 'liked' } }, '', window.location.href)
+      }
+      setActiveCollection({
+        id: 'liked',
+        type: 'liked',
+        name: 'Liked Songs',
+        artist: library.user.displayName || library.user.email || 'Your Library',
+        songCount: library.likes.length,
+        image: library.likes[0]?.image || ''
+      })
+      setTracks(library.likes)
+      setHasMore(false)
+      setIsLoading(false)
+      return
+    }
+
+    if (type === 'custom') {
+      if (!library.user) {
+        library.ensureSignedIn()
+        return
+      }
+      setIsLoading(true)
+      try {
+        const data = await library.fetchCustomPlaylist(id)
+        if (collectionReqRef.current !== reqId) return
+        if (!fromHistory) {
+          window.history.replaceState({ ...window.history.state, appScrollY: window.scrollY }, '', window.location.href)
+          window.history.pushState({ ...window.history.state, appCollection: { id: data.id || id, type: 'custom' } }, '', window.location.href)
+        }
+        setActiveCollection({
+          id: data.id || id,
+          type: 'custom',
+          isCustom: true,
+          name: data.name || 'Playlist',
+          artist: library.user.displayName || library.user.email || 'Your Playlist',
+          songCount: data.songs.length,
+          image: data.cover || data.songs[0]?.image || ''
+        })
+        setTracks(data.songs)
+        setHasMore(false)
+        window.scrollTo({ top: 0, behavior: 'instant' })
+      } catch (err) {
+        if (collectionReqRef.current === reqId) {
+          showToast(err.message || 'Could not load playlist', true)
+        }
+      } finally {
+        if (collectionReqRef.current === reqId) setIsLoading(false)
+      }
+      return
+    }
+
+    setIsLoading(true)
 
     try {
       const data = await fetchCollectionCached(id, type)
@@ -333,7 +402,49 @@ export default function App() {
         setIsLoading(false)
       }
     }
-  }, [cards, showToast])
+  }, [cards, library, showToast])
+
+  useEffect(() => {
+    if (activeCollection?.type !== 'liked') return
+    setTracks(library.likes)
+    setActiveCollection((prev) => (prev && prev.type === 'liked'
+      ? { ...prev, songCount: library.likes.length, image: library.likes[0]?.image || '' }
+      : prev))
+  }, [activeCollection?.type, library.likes])
+
+  const openPlaylistPicker = useCallback((track = null) => {
+    if (!library.ensureSignedIn()) return
+    setPlaylistModal({ open: true, track })
+  }, [library])
+
+  const handleRemoveFromCustomPlaylist = useCallback(async (track) => {
+    if (!activeCollection?.isCustom || !track?.id) return
+    const updated = await library.removeTrackFromPlaylist(activeCollection.id, track.id)
+    if (!updated) return
+    setTracks((prev) => prev.filter((item) => item.id !== track.id))
+    setActiveCollection((prev) => (prev && prev.id === activeCollection.id
+      ? { ...prev, songCount: Math.max(0, (prev.songCount || 1) - 1), image: updated.cover || '' }
+      : prev))
+  }, [activeCollection, library])
+
+  const handleRenameCustomPlaylist = useCallback(async (playlistId, name) => {
+    const updated = await library.renamePlaylist(playlistId, name)
+    if (!updated) return false
+    setActiveCollection((prev) => (prev && prev.id === playlistId ? { ...prev, name: updated.name } : prev))
+    return true
+  }, [library])
+
+  const handleDeleteCustomPlaylist = useCallback(async (playlistId) => {
+    const ok = await library.deletePlaylist(playlistId)
+    if (!ok) return
+    if (window.history.state?.appCollection?.id === playlistId) {
+      window.history.back()
+      return
+    }
+    setActiveCollection(null)
+    setTracks([])
+    fetchHome(false)
+  }, [fetchHome, library])
 
   const playCollectionQuick = useCallback(async (id, type = 'playlists') => {
     try {
@@ -449,7 +560,12 @@ export default function App() {
       else if (e.key === 'q' || e.key === 'Q') setIsQueueOpen((v) => !v)
       else if (e.key === 's' || e.key === 'S') player.toggleShuffle()
       else if (e.key === 'r' || e.key === 'R') player.toggleRepeat()
-      else if (e.key === 'Escape') { setIsFullScreen(false); setIsQueueOpen(false) }
+      else if (e.key === 'Escape') {
+        setIsFullScreen(false)
+        setIsQueueOpen(false)
+        setIsAccountOpen(false)
+        setPlaylistModal({ open: false, track: null })
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -513,6 +629,8 @@ export default function App() {
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         searchInputRef={searchInputRef}
+        user={library.user}
+        onOpenAccount={() => setIsAccountOpen(true)}
       />
 
       <main
@@ -704,6 +822,8 @@ export default function App() {
               }}
               onDownloadAll={handleDownloadAll}
               isDownloadingAll={isDownloadingAll}
+              onRenameCollection={handleRenameCustomPlaylist}
+              onDeleteCollection={handleDeleteCustomPlaylist}
             />
           </>
         )}
@@ -783,6 +903,9 @@ export default function App() {
                         onAlbumClick={(id) => openCollection(id, 'albums')}
                         isDownloading={downloadingIds.has(track.id)}
                         isDownloaded={downloadedIds.has(track.id)}
+                        isLiked={library.likedIds.has(track.id)}
+                        onToggleLike={library.toggleLike}
+                        onAddToPlaylist={openPlaylistPicker}
                       />
                     ))}
                   </div>
@@ -857,9 +980,89 @@ export default function App() {
                 onAlbumClick={(id) => openCollection(id, 'albums')}
                 isDownloading={downloadingIds.has(track.id)}
                 isDownloaded={downloadedIds.has(track.id)}
+                isLiked={library.likedIds.has(track.id)}
+                onToggleLike={library.toggleLike}
+                onAddToPlaylist={openPlaylistPicker}
+                onRemoveFromPlaylist={activeCollection?.isCustom ? handleRemoveFromCustomPlaylist : undefined}
               />
             ))}
           </div>
+        )}
+
+        {isDiscover && library.user && (
+          <section className="home-shelf library-shelf" aria-label="Your Library">
+            <div className="home-shelf-heading">
+              <h2>Your Library</h2>
+              <button
+                type="button"
+                className="library-new-btn"
+                onClick={() => openPlaylistPicker(null)}
+              >
+                <Plus size={14} />
+                <span>New playlist</span>
+              </button>
+            </div>
+
+            <div className="home-shelf-rail">
+              <article
+                className="music-card library-card"
+                role="button"
+                tabIndex={0}
+                onClick={() => openCollection('liked', 'liked')}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    openCollection('liked', 'liked')
+                  }
+                }}
+              >
+                <div className="card-cover-wrap library-cover liked">
+                  {library.likes[0]?.image ? (
+                    <>
+                      <img src={library.likes[0].image} alt="Liked Songs" className="card-cover" onError={handleImageError} />
+                      <span className="library-cover-badge" aria-hidden="true">
+                        <Heart size={14} fill="currentColor" />
+                      </span>
+                    </>
+                  ) : (
+                    <div className="library-cover-fallback">
+                      <Heart size={30} fill="currentColor" />
+                    </div>
+                  )}
+                </div>
+                <div className="card-title">Liked Songs</div>
+                <div className="card-desc">{library.likes.length} {library.likes.length === 1 ? 'song' : 'songs'}</div>
+              </article>
+
+              {library.playlists.map((pl) => (
+                <article
+                  key={pl.id}
+                  className="music-card library-card"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => openCollection(pl.id, 'custom')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      openCollection(pl.id, 'custom')
+                    }
+                  }}
+                >
+                  <div className="card-cover-wrap library-cover">
+                    {pl.cover ? (
+                      <img src={pl.cover} alt={pl.name} className="card-cover" onError={handleImageError} />
+                    ) : (
+                      <div className="library-cover-fallback">
+                        <ListMusic size={28} />
+                      </div>
+                    )}
+                  </div>
+                  <div className="card-title">{pl.name}</div>
+                  <div className="card-desc">{pl.trackCount || 0} {(pl.trackCount || 0) === 1 ? 'song' : 'songs'}</div>
+                </article>
+              ))}
+            </div>
+          </section>
         )}
 
         {isDiscover && filteredHomeShelves.map((shelf) => (
@@ -987,6 +1190,9 @@ export default function App() {
         onGoToAlbum={(album) => album?.id && openCollection(album.id, 'albums')}
         isDownloading={downloadingIds.has(player.currentTrack?.id)}
         isDownloaded={downloadedIds.has(player.currentTrack?.id)}
+        isLiked={Boolean(player.currentTrack?.id && library.likedIds.has(player.currentTrack.id))}
+        onToggleLike={library.toggleLike}
+        onAddToPlaylist={openPlaylistPicker}
       />
 
       <QueueDrawer
@@ -1003,6 +1209,28 @@ export default function App() {
         sleepTimerMode={player.sleepTimerMode}
         sleepRemainingSec={player.sleepRemainingSec}
         onSetSleepTimer={player.setSleepTimer}
+      />
+
+      <AccountModal
+        isOpen={isAccountOpen}
+        onClose={() => setIsAccountOpen(false)}
+        isConfigured={library.isConfigured}
+        user={library.user}
+        likesCount={library.likes.length}
+        playlistsCount={library.playlists.length}
+        onSignInGoogle={library.signInWithGoogle}
+        onSignInEmail={library.signInWithEmail}
+        onSignUpEmail={library.signUpWithEmail}
+        onSignOut={library.signOutUser}
+      />
+
+      <PlaylistModal
+        isOpen={playlistModal.open}
+        onClose={() => setPlaylistModal({ open: false, track: null })}
+        track={playlistModal.track}
+        playlists={library.playlists}
+        onCreatePlaylist={library.createPlaylist}
+        onAddTrackToPlaylist={library.addTrackToPlaylist}
       />
 
       <Toast message={toast.message} isError={toast.isError} isVisible={toast.isVisible} />

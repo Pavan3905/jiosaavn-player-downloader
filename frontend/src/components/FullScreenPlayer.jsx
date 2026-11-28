@@ -14,7 +14,9 @@ import {
   FileText,
   ListMusic,
   Copy,
-  Check
+  Check,
+  Heart,
+  FolderPlus
 } from 'lucide-react'
 import { fetchLyricsCached, FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
 import { useAudioTime } from '../utils/useAudioTime.js'
@@ -44,7 +46,10 @@ export function FullScreenPlayer({
   queueCount = 0,
   onGoToAlbum,
   isDownloading,
-  isDownloaded = false
+  isDownloaded = false,
+  isLiked = false,
+  onToggleLike,
+  onAddToPlaylist
 }) {
   const { currentTime, duration } = useAudioTime(audioRef, isOpen && Boolean(currentTrack))
   const lyricsBoxRef = useRef(null)
@@ -162,9 +167,22 @@ export function FullScreenPlayer({
 
       <div className={`fs-shell ${tab === 'lyrics' ? 'lyrics-mode' : ''}`}>
         <header className="fs-head">
-          <button type="button" className="fs-btn" onClick={onClose} aria-label="Minimize (Esc)">
-            <ChevronDown size={22} />
-          </button>
+          <div className="fs-head-left">
+            <button type="button" className="fs-btn" onClick={onClose} aria-label="Minimize (Esc)">
+              <ChevronDown size={22} />
+            </button>
+            {onToggleLike && (
+              <button
+                type="button"
+                className={`fs-btn heart-btn ${isLiked ? 'is-liked' : ''}`}
+                onClick={() => onToggleLike(currentTrack)}
+                title={isLiked ? 'Unlike song' : 'Like song'}
+                aria-label={isLiked ? 'Unlike song' : 'Like song'}
+              >
+                <Heart size={18} fill={isLiked ? 'currentColor' : 'none'} />
+              </button>
+            )}
+          </div>
 
           <div className="fs-mode-switch" role="tablist" aria-label="Player view">
             <button
@@ -189,6 +207,17 @@ export function FullScreenPlayer({
           </div>
 
           <div className="fs-head-actions">
+            {onAddToPlaylist && (
+              <button
+                type="button"
+                className="fs-btn"
+                onClick={() => onAddToPlaylist(currentTrack)}
+                title="Add to playlist"
+                aria-label="Add to playlist"
+              >
+                <FolderPlus size={18} />
+              </button>
+            )}
             {onToggleQueue && (
               <button
                 type="button"

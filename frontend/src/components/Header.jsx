@@ -1,5 +1,5 @@
 import React from 'react'
-import { Music2, Search, Sun, Moon, X, Loader2 } from 'lucide-react'
+import { Music2, Search, Sun, Moon, X, Loader2, User } from 'lucide-react'
 
 export function Header({
   searchInputValue,
@@ -9,7 +9,9 @@ export function Header({
   isSearching = false,
   theme,
   onToggleTheme,
-  searchInputRef
+  searchInputRef,
+  user = null,
+  onOpenAccount
 }) {
   return (
     <header className="topbar">
@@ -53,15 +55,37 @@ export function Header({
           )}
         </form>
 
-        <button
-          type="button"
-          className="theme-btn"
-          onClick={onToggleTheme}
-          title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
-          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-        >
-          {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
-        </button>
+        <div className="topbar-actions">
+          <button
+            type="button"
+            className="theme-btn"
+            onClick={onToggleTheme}
+            title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          >
+            {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+          </button>
+
+          {onOpenAccount && (
+            <button
+              type="button"
+              className={`account-btn ${user ? 'is-signed-in' : ''}`}
+              onClick={onOpenAccount}
+              title={user ? (user.displayName || user.email || 'Account') : 'Sign in'}
+              aria-label={user ? 'Open account' : 'Sign in'}
+            >
+              {user?.photoURL ? (
+                <img src={user.photoURL} alt={user.displayName || 'Account'} className="account-btn-avatar" />
+              ) : user ? (
+                <span className="account-btn-initial">
+                  {(user.displayName || user.email || 'U').trim().charAt(0).toUpperCase()}
+                </span>
+              ) : (
+                <User size={16} />
+              )}
+            </button>
+          )}
+        </div>
       </div>
     </header>
   )

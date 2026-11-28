@@ -149,3 +149,26 @@ test('tagMp4 rejects invalid container and embeds metadata into valid moov conta
   assert.ok(text.includes('Test Track'))
   assert.ok(text.includes('Tester'))
 })
+
+test('GET /api/me/library and POST /api/me/playlists require auth (401) with private no-store cache control', async () => {
+  const getRes = await app.request('/api/me/library')
+  assert.equal(getRes.status, 401)
+  assert.equal(getRes.headers.get('cache-control'), 'private, no-store')
+
+  const postRes = await app.request('/api/me/playlists', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Night Chill' })
+  })
+  assert.equal(postRes.status, 401)
+  assert.equal(postRes.headers.get('cache-control'), 'private, no-store')
+})
+
+test('GET /api/me/library with dummy token returns 503 when DB/Firebase unconfigured or 401 when configured', async () => {
+  const res = await app.request('/api/me/library', {
+    headers: { Authorization: 'Bearer dummy.invalid.jwt' }
+  })
+  const configured = Boolean(process.env.MONGODB_URI && (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID))
+  assert.equal(res.status, configured ? 401 : 503)
+  assert.equal(res.headers.get('cache-control'), 'private, no-store')
+})

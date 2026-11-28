@@ -1,4 +1,4 @@
-const CACHE_NAME = 'music-pwa-v2';
+const CACHE_NAME = 'music-pwa-v3';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -38,11 +38,12 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Bypass service worker for audio streams, downloads, or Range requests
+  // Bypass service worker for audio streams, downloads, user library data, or Range requests
   if (
     event.request.headers.has('range') ||
     url.pathname.startsWith('/api/stream') ||
     url.pathname.startsWith('/api/download') ||
+    url.pathname.startsWith('/api/me') ||
     url.hostname.includes('saavncdn.com')
   ) {
     return;
