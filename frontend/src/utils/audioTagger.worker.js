@@ -4,7 +4,7 @@ self.addEventListener('message', ({ data }) => {
   try {
     const tagged = tagMp4(new Uint8Array(data.audio), {
       ...data.metadata,
-      cover: new Uint8Array(data.cover)
+      cover: data.cover ? new Uint8Array(data.cover) : null
     })
     self.postMessage({ tagged: tagged.buffer }, [tagged.buffer])
   } catch (error) {

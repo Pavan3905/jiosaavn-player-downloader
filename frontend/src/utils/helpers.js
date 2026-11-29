@@ -235,6 +235,7 @@ const CLIENT_CACHE_TTL_MS = 10 * 60 * 1000
 const collectionCache = new Map()
 const pendingCollections = new Map()
 const lyricsCache = new Map()
+const MAX_LYRICS_CACHE_SIZE = 200
 
 export async function fetchCollectionCached(id, type = 'playlists') {
   if (!id) throw new Error('Missing collection ID')
@@ -280,7 +281,12 @@ export function prefetchCollection(id, type = 'playlists') {
 
 export async function fetchLyricsCached(trackId) {
   if (!trackId) return null
-  if (lyricsCache.has(trackId)) return lyricsCache.get(trackId)
+  if (lyricsCache.has(trackId)) {
+    const cached = lyricsCache.get(trackId)
+    lyricsCache.delete(trackId)
+    lyricsCache.set(trackId, cached)
+    return cached
+  }
 
   const res = await fetch(apiUrl(`/api/songs/${encodeURIComponent(trackId)}/lyrics`))
   if (!res.ok) return null
@@ -293,5 +299,8 @@ export async function fetchLyricsCached(trackId) {
     ...parseLrcLyrics(raw)
   }
   lyricsCache.set(trackId, result)
+  if (lyricsCache.size > MAX_LYRICS_CACHE_SIZE) {
+    lyricsCache.delete(lyricsCache.keys().next().value)
+  }
   return result
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   createUserWithEmailAndPassword,
   onIdTokenChanged,
@@ -38,6 +38,7 @@ export function useAuthLibrary({ showToast, onRequireAuth }) {
   const [libraryLoading, setLibraryLoading] = useState(false)
   const [likes, setLikes] = useState([])
   const [playlists, setPlaylists] = useState([])
+  const libraryUidRef = useRef('')
 
   const authFetch = useCallback(async (endpoint, options = {}) => {
     const activeUser = auth?.currentUser
@@ -59,21 +60,27 @@ export function useAuthLibrary({ showToast, onRequireAuth }) {
   }, [])
 
   const refreshLibrary = useCallback(async () => {
-    if (!auth?.currentUser) {
+    const activeUser = auth?.currentUser
+    if (!activeUser) {
       setLikes([])
       setPlaylists([])
+      setLibraryLoading(false)
       return
     }
+    const activeUid = activeUser.uid
     setLibraryLoading(true)
     try {
       const json = await authFetch('/api/me/library')
+      if (auth?.currentUser?.uid !== activeUid) return
       const d = json.data || {}
       setLikes((d.likes || []).map(normalizeTrack).filter(Boolean))
       setPlaylists(Array.isArray(d.playlists) ? d.playlists : [])
     } catch (err) {
-      showToast(err.message || 'Could not load library', true)
+      if (auth?.currentUser?.uid === activeUid) {
+        showToast(err.message || 'Could not load library', true)
+      }
     } finally {
-      setLibraryLoading(false)
+      if (auth?.currentUser?.uid === activeUid) setLibraryLoading(false)
     }
   }, [authFetch, showToast])
 
@@ -83,6 +90,13 @@ export function useAuthLibrary({ showToast, onRequireAuth }) {
       return undefined
     }
     const unsub = onIdTokenChanged(auth, async (nextUser) => {
+      const nextUid = nextUser?.uid || ''
+      if (libraryUidRef.current !== nextUid) {
+        libraryUidRef.current = nextUid
+        setLikes([])
+        setPlaylists([])
+        setLibraryLoading(Boolean(nextUser))
+      }
       setUser(nextUser ? {
         uid: nextUser.uid,
         email: nextUser.email || '',
@@ -95,6 +109,7 @@ export function useAuthLibrary({ showToast, onRequireAuth }) {
       } else {
         setLikes([])
         setPlaylists([])
+        setLibraryLoading(false)
       }
     })
     return () => unsub()
@@ -245,7 +260,11 @@ export function useAuthLibrary({ showToast, onRequireAuth }) {
       const updated = json.data
       if (updated) {
         setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? updated : p)))
-        showToast(`Added “${track.name}” to “${updated.name}”`)
+        showToast(
+          json.alreadyExists
+            ? `Already in “${updated.name}”`
+            : `Added “${track.name}” to “${updated.name}”`
+        )
       }
       return updated
     } catch (err) {

@@ -204,11 +204,14 @@ function tagMp4InWorker(audioBytes, metadata) {
       reject(event.error || new Error('MP4 tagging worker failed.'))
     }, { once: true })
     try {
+      const audioBuffer = audioBytes.buffer
+      const coverBuffer = cover?.buffer || null
+      const transfer = coverBuffer ? [audioBuffer, coverBuffer] : [audioBuffer]
       worker.postMessage({
-        audio: audioBytes.buffer,
-        cover: cover.buffer,
+        audio: audioBuffer,
+        cover: coverBuffer,
         metadata: workerMetadata
-      }, [audioBytes.buffer, cover.buffer])
+      }, transfer)
     } catch (error) {
       worker.terminate()
       reject(error)
@@ -249,9 +252,10 @@ export async function resolveTrackDetails(track) {
   }
 }
 
-export async function downloadTrackWithMetadata(track, lyricsMode = 'embed', onProgress = () => {}, quality = '320kbps') {
+export async function downloadTrackWithMetadata(track, lyricsMode = 'embed', onProgress = () => {}, quality = '320kbps', signal) {
   onProgress('Loading track info...')
   await resolveTrackDetails(track)
+  if (signal?.aborted) throw new DOMException('Download cancelled', 'AbortError')
 
   const candidates = getAudioCandidates(track, quality)
   if (!candidates.length) throw new Error('No audio URL found for download')
@@ -264,13 +268,19 @@ export async function downloadTrackWithMetadata(track, lyricsMode = 'embed', onP
 
   const fetchAudioWithFallback = async () => {
     for (const candidate of candidates) {
+      if (signal?.aborted) throw new DOMException('Download cancelled', 'AbortError')
       try {
-        const res = await fetch(apiUrl('/api/download?url=' + encodeURIComponent(candidate.url) + '&filename=track.m4a'))
+        const res = await fetch(
+          apiUrl('/api/download?url=' + encodeURIComponent(candidate.url) + '&filename=track.m4a'),
+          { signal }
+        )
         if (res.ok) {
           const buf = await res.arrayBuffer()
           if (buf.byteLength >= 12) return new Uint8Array(buf)
         }
-      } catch {}
+      } catch (err) {
+        if (err?.name === 'AbortError') throw err
+      }
     }
     throw new Error('Unable to download audio stream from available bitrates.')
   }
@@ -278,7 +288,10 @@ export async function downloadTrackWithMetadata(track, lyricsMode = 'embed', onP
   const fetchCoverSafe = async () => {
     if (!imgUrl) return null
     try {
-      const res = await fetch(apiUrl('/api/download?url=' + encodeURIComponent(imgUrl) + '&filename=cover'))
+      const res = await fetch(
+        apiUrl('/api/download?url=' + encodeURIComponent(imgUrl) + '&filename=cover'),
+        { signal }
+      )
       if (!res.ok) return null
       const buf = new Uint8Array(await res.arrayBuffer())
       const isPng = buf.length >= 8 &&
@@ -289,7 +302,8 @@ export async function downloadTrackWithMetadata(track, lyricsMode = 'embed', onP
       const isJpeg = buf.length >= 3 &&
         buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff
       return isPng ? { bytes: buf, type: 14 } : isJpeg ? { bytes: buf, type: 13 } : null
-    } catch {
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err
       return null
     }
   }
@@ -298,51 +312,54 @@ export async function downloadTrackWithMetadata(track, lyricsMode = 'embed', onP
     fetchAudioWithFallback(),
     fetchCoverSafe(),
     shouldFetchLyrics
-      ? fetch(apiUrl('/api/songs/' + encodeURIComponent(track.id) + '/lyrics'))
+      ? fetch(apiUrl('/api/songs/' + encodeURIComponent(track.id) + '/lyrics'), { signal })
           .then(async (lyrRes) => {
             if (!lyrRes.ok) return ''
             const lyrJson = await lyrRes.json()
             return cleanLyrics((lyrJson.data && (lyrJson.data.lyrics || lyrJson.data.lyrics_text)) || '')
           })
-          .catch(() => '')
+          .catch((err) => {
+            if (err?.name === 'AbortError') throw err
+            return ''
+          })
       : Promise.resolve('')
   ])
 
+  if (signal?.aborted) throw new DOMException('Download cancelled', 'AbortError')
   const lyricsUnavailable = !lyricsContent
   let finalBytes = audioBytes
+  let metadataEmbedded = true
 
-  if (coverInfo) {
-    onProgress('Embedding cover & metadata...')
-    try {
-      finalBytes = await tagMp4InWorker(audioBytes, {
-        title: track.name || 'Untitled',
-        artist: track.artist || 'Various Artists',
-        albumArtist: track.artist || 'Various Artists',
-        album: (track.album && track.album.name) || 'Single',
-        year: track.year || '',
-        releaseDate: track.releaseDate || track.year || '',
-        label: track.label || '',
-        copyright: track.copyright || '',
-        language: track.language || '',
-        playCount: track.playCount,
-        explicitContent: Boolean(track.explicitContent),
-        trackId: track.id || '',
-        trackUrl: track.url || '',
-        albumId: (track.album && track.album.id) || '',
-        albumUrl: (track.album && track.album.url) || '',
-        duration: track.duration || '',
-        type: track.type || 'song',
-        featuredArtists: track.featuredArtists || '',
-        allArtists: track.allArtists || '',
-        lyricsId: track.lyricsId || '',
-        lyrics: lyricsMode === 'embed' ? createLrcFile(lyricsContent, track) : '',
-        cover: coverInfo.bytes,
-        coverType: coverInfo.type
-      })
-    } catch {
-      // Save untagged M4A if worker tagging rejects a malformed container
-      finalBytes = audioBytes
-    }
+  onProgress(coverInfo ? 'Embedding cover & metadata...' : 'Embedding metadata...')
+  try {
+    finalBytes = await tagMp4InWorker(audioBytes, {
+      title: track.name || 'Untitled',
+      artist: track.artist || 'Various Artists',
+      albumArtist: track.artist || 'Various Artists',
+      album: (track.album && track.album.name) || 'Single',
+      year: track.year || '',
+      releaseDate: track.releaseDate || track.year || '',
+      label: track.label || '',
+      copyright: track.copyright || '',
+      language: track.language || '',
+      playCount: track.playCount,
+      explicitContent: Boolean(track.explicitContent),
+      trackId: track.id || '',
+      trackUrl: track.url || '',
+      albumId: (track.album && track.album.id) || '',
+      albumUrl: (track.album && track.album.url) || '',
+      duration: track.duration || '',
+      type: track.type || 'song',
+      featuredArtists: track.featuredArtists || '',
+      allArtists: track.allArtists || '',
+      lyricsId: track.lyricsId || '',
+      lyrics: lyricsMode === 'embed' ? createLrcFile(lyricsContent, track) : '',
+      cover: coverInfo?.bytes || null,
+      coverType: coverInfo?.type || 13
+    })
+  } catch {
+    metadataEmbedded = false
+    finalBytes = audioBytes
   }
 
   const blob = new Blob([finalBytes], { type: 'audio/mp4' })
@@ -364,5 +381,5 @@ export async function downloadTrackWithMetadata(track, lyricsMode = 'embed', onP
   a.remove()
   setTimeout(() => URL.revokeObjectURL(audioObjectUrl), 60000)
 
-  return { lyricsUnavailable }
+  return { lyricsUnavailable, metadataEmbedded }
 }

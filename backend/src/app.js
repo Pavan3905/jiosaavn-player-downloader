@@ -28,6 +28,13 @@ const MAX_API_REQUESTS_PER_WINDOW = 120;
 const MAX_STREAM_REQUESTS_PER_WINDOW = 600;
 const MEDIA_REQUEST_TIMEOUT_MS = 15 * 1000;
 
+const getClientIp = (c) => {
+    if (process.env.VERCEL === '1') {
+        return c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'anonymous';
+    }
+    return c.env?.incoming?.socket?.remoteAddress || 'anonymous';
+};
+
 const fetchMedia = async (url, headers, requestSignal) => {
     const timeoutController = new AbortController();
     const timeout = setTimeout(() => timeoutController.abort(), MEDIA_REQUEST_TIMEOUT_MS);
@@ -46,10 +53,8 @@ const fetchMedia = async (url, headers, requestSignal) => {
 };
 
 const rateLimiter = async (c, next) => {
-    const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ||
-               c.req.header('x-real-ip') ||
-               'anonymous';
-    const isMediaStream = c.req.path === '/api/stream';
+    const ip = getClientIp(c);
+    const isMediaStream = c.req.path === '/api/stream' || c.req.path === '/api/download';
     const bucketKey = isMediaStream ? `stream:${ip}` : `api:${ip}`;
     const maxRequests = isMediaStream ? MAX_STREAM_REQUESTS_PER_WINDOW : MAX_API_REQUESTS_PER_WINDOW;
     const now = Date.now();
@@ -108,11 +113,11 @@ export class App {
             }
             const sort = c.req.query('sort') === 'latest' ? 'latest' : 'smart';
             const [allRes, songs, albums, artists, playlists] = await Promise.all([
-                searchService.searchAll(query).catch(() => null),
-                searchService.searchSongs({ query, page: 0, limit: 25, sort }).catch(() => ({ total: 0, results: [] })),
-                searchService.searchAlbums({ query, page: 0, limit: 10 }).catch(() => ({ total: 0, results: [] })),
-                searchService.searchArtists({ query, page: 0, limit: 10 }).catch(() => ({ total: 0, results: [] })),
-                searchService.searchPlaylists({ query, page: 0, limit: 10 }).catch(() => ({ total: 0, results: [] }))
+                searchService.searchAll(query),
+                searchService.searchSongs({ query, page: 0, limit: 25, sort }),
+                searchService.searchAlbums({ query, page: 0, limit: 10 }),
+                searchService.searchArtists({ query, page: 0, limit: 10 }),
+                searchService.searchPlaylists({ query, page: 0, limit: 10 })
             ]);
 
             const songList = (songs.results || []).slice(0, 8);
@@ -297,8 +302,14 @@ export class App {
     }
     initializeErrorHandler() {
         this.app.onError((err, ctx) => {
-            const error = err;
-            return ctx.json({ success: false, message: error.message }, error.status || 500);
+            console.error('Unhandled API error:', err);
+            const status = Number.isInteger(err.status) && err.status >= 400 && err.status <= 599
+                ? err.status
+                : 500;
+            const message = status === 503
+                ? 'Service temporarily unavailable'
+                : 'Internal server error';
+            return ctx.json({ success: false, message }, status);
         });
     }
     getApp() {

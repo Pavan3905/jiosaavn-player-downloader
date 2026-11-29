@@ -1,4 +1,4 @@
-const CACHE_NAME = 'music-pwa-v3';
+const CACHE_NAME = 'music-pwa-v5';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -36,7 +36,10 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
+
   const url = new URL(event.request.url);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
   // Bypass service worker for audio streams, downloads, user library data, or Range requests
   if (
@@ -49,12 +52,25 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network first for API data with cache write-through for offline fallback
-  if (url.pathname.startsWith('/api/')) {
+  const isOfflineCacheableApi = url.pathname === '/api/home' && url.searchParams.get('refresh') !== '1';
+
+  // Keep the offline API cache bounded to the home feed; search URLs are unbounded.
+  if (url.pathname.startsWith('/api/') && !isOfflineCacheableApi) {
+    event.respondWith(fetch(event.request));
+    return;
+  }
+
+  // Network first for HTML navigations & the home feed so deployments never serve stale chunk HTML
+  if (
+    event.request.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname === '/index.html' ||
+    isOfflineCacheableApi
+  ) {
     event.respondWith(
       fetch(event.request)
         .then((networkRes) => {
-          if (networkRes && networkRes.status === 200 && event.request.method === 'GET') {
+          if (networkRes && networkRes.status === 200) {
             const resClone = networkRes.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, resClone));
           }
@@ -65,11 +81,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Stale-while-revalidate for static assets & pages
+  // Stale-while-revalidate for static assets & icons
   event.respondWith(
     caches.match(event.request).then((cached) => {
       const fetchPromise = fetch(event.request).then((networkRes) => {
-        if (networkRes && networkRes.status === 200 && event.request.method === 'GET') {
+        if (networkRes && networkRes.status === 200) {
           const resClone = networkRes.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, resClone));
         }

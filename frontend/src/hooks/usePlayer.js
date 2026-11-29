@@ -2,6 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiUrl, getAudioCandidates, normalizeTrack } from '../utils/helpers.js'
 import { resolveTrackDetails } from '../utils/audioTagger.js'
 
+const toRestorableTrack = (track) => ({
+  ...track,
+  downloadUrl: [],
+  detailsLoaded: false
+})
+
 const HIGHEST_QUALITY = '320kbps'
 
 export function usePlayer({ showToast, persistKey = '' }) {
@@ -15,6 +21,7 @@ export function usePlayer({ showToast, persistKey = '' }) {
   }
 
   const playPromiseRef = useRef(null)
+  const playRequestIdRef = useRef(0)
   const fallbackRef = useRef({ urls: [], index: 0 })
   const playedIdsRef = useRef(new Set())
   const radioPromiseRef = useRef(null)
@@ -41,6 +48,7 @@ export function usePlayer({ showToast, persistKey = '' }) {
   useEffect(() => {
     const audio = audioRef.current
     if (!persistKey) {
+      playRequestIdRef.current += 1
       audio.pause()
       audio.removeAttribute('src')
       audio.load()
@@ -55,7 +63,9 @@ export function usePlayer({ showToast, persistKey = '' }) {
       const raw = localStorage.getItem(persistKey)
       if (!raw) return
       const saved = JSON.parse(raw)
-      const list = Array.isArray(saved?.queue) ? saved.queue.filter((t) => t?.id) : []
+      const list = Array.isArray(saved?.queue)
+        ? saved.queue.filter((t) => t?.id).map(toRestorableTrack)
+        : []
       const idx = Number.isInteger(saved?.currentIndex) ? saved.currentIndex : 0
       if (list.length > 0 && idx >= 0 && idx < list.length) {
         setQueue(list)
@@ -76,7 +86,7 @@ export function usePlayer({ showToast, persistKey = '' }) {
       localStorage.setItem(persistKey, JSON.stringify({
         currentIndex: Math.max(0, currentIndex),
         volume,
-        queue: queue.slice(0, 30)
+        queue: queue.slice(0, 30).map(toRestorableTrack)
       }))
     } catch {}
   }, [persistKey, currentTrack, currentIndex, queue, volume])
@@ -89,7 +99,7 @@ export function usePlayer({ showToast, persistKey = '' }) {
     return urls
   }, [])
 
-  const startSource = useCallback(async (url, resumeTime = 0) => {
+  const startSource = useCallback(async (url, resumeTime = 0, requestId = playRequestIdRef.current) => {
     const audio = audioRef.current
     setIsBuffering(true)
     audio.src = url
@@ -105,10 +115,11 @@ export function usePlayer({ showToast, persistKey = '' }) {
     playPromiseRef.current = promise
     try {
       await promise
+      if (requestId !== playRequestIdRef.current) return
       setIsPlaying(true)
       setIsBuffering(false)
     } catch (err) {
-      if (err.name !== 'AbortError') {
+      if (requestId === playRequestIdRef.current && err.name !== 'AbortError') {
         setIsPlaying(false)
         setIsBuffering(false)
       }
@@ -183,6 +194,7 @@ export function usePlayer({ showToast, persistKey = '' }) {
   const playAtIndex = useCallback(async (idx, customQueue = null) => {
     const list = customQueue || stateRef.current.queue
     if (idx < 0 || idx >= list.length) return
+    const requestId = ++playRequestIdRef.current
     const track = list[idx]
 
     playedIdsRef.current.add(track.id)
@@ -202,22 +214,25 @@ export function usePlayer({ showToast, persistKey = '' }) {
       setIsBuffering(true)
       try {
         await resolveTrackDetails(track)
+        if (requestId !== playRequestIdRef.current) return
         urls = buildUrls(track)
       } catch (err) {
+        if (requestId !== playRequestIdRef.current) return
         setIsBuffering(false)
         showToast(err.message || 'Could not resolve audio stream', true)
         return
       }
     }
 
+    if (requestId !== playRequestIdRef.current) return
     if (!urls.length) {
       setIsBuffering(false)
       showToast('Audio stream unavailable', true)
       return
     }
 
-    fallbackRef.current = { urls, index: 0 }
-    const playPromise = startSource(urls[0], 0)
+    fallbackRef.current = { urls, index: 0, requestId }
+    const playPromise = startSource(urls[0], 0, requestId)
 
     const upcoming = list[idx + 1]
     if (upcoming && !upcoming.detailsLoaded) {
@@ -507,9 +522,10 @@ export function usePlayer({ showToast, persistKey = '' }) {
     const onError = () => {
       if (!audio.src) return
       const fb = fallbackRef.current
+      if (fb.requestId !== playRequestIdRef.current) return
       if (fb.index + 1 < fb.urls.length) {
         fb.index += 1
-        actionsRef.current.startSource(fb.urls[fb.index], audio.currentTime || 0)
+        actionsRef.current.startSource(fb.urls[fb.index], audio.currentTime || 0, fb.requestId)
         return
       }
       consecutiveErrorsRef.current += 1

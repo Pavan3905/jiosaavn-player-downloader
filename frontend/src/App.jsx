@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Loader2, Play, RefreshCw, ArrowUpRight, Heart, ListMusic, Music2, Search } from 'lucide-react'
+import { Loader2, Play, RefreshCw, ArrowUpRight, Heart, ListMusic, Music2, Search, X } from 'lucide-react'
 import { Header } from './components/Header.jsx'
 import { Sidebar } from './components/Sidebar.jsx'
 import { TrackRow } from './components/TrackRow.jsx'
@@ -44,6 +44,7 @@ export default function App() {
   const loadingMoreRef = useRef(false)
   const sentinelRef = useRef(null)
   const collectionReqRef = useRef(0)
+  const batchAbortRef = useRef(null)
 
   const [theme, setTheme] = useState(() => (
     window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
@@ -51,7 +52,7 @@ export default function App() {
 
   useLayoutEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#09090b' : '#f7f7f8')
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#111210' : '#f0efea')
   }, [theme])
 
   const [toast, setToast] = useState({ message: '', isError: false, isVisible: false })
@@ -124,7 +125,12 @@ export default function App() {
 
   useEffect(() => {
     setCollectionFilter('')
+    batchAbortRef.current?.abort()
   }, [activeCollection?.id])
+
+  useEffect(() => () => {
+    batchAbortRef.current?.abort()
+  }, [])
 
   const syncUrl = useCallback((q, type) => {
     const url = new URL(window.location.href)
@@ -200,8 +206,12 @@ export default function App() {
       abortRef.current = new AbortController()
       setActiveCollection(null)
       setIsSearching(true)
-      const hasExistingResults = Boolean(overview || tracks.length || cards.length)
-      if (!hasExistingResults) setIsLoading(true)
+      setIsLoading(true)
+      setOverview(null)
+      setTracks([])
+      setCards([])
+      setTotalResults(0)
+      setHasMore(false)
     } else {
       loadingMoreRef.current = true
     }
@@ -282,7 +292,7 @@ export default function App() {
       }
       loadingMoreRef.current = false
     }
-  }, [cards.length, fetchHome, overview, player, searchType, songSort, syncUrl, tracks.length])
+  }, [fetchHome, player, searchType, songSort, syncUrl])
 
   // Live Spotify-style search-as-you-type
   useEffect(() => {
@@ -486,14 +496,19 @@ export default function App() {
     setDownloadingIds((p) => new Set(p).add(track.id))
     showToast(`Downloading “${track.name}”...`)
     try {
-      await downloadTrackWithMetadata(
+      const result = await downloadTrackWithMetadata(
         track,
         'embed',
         (stage) => showToast(`${track.name}: ${stage}`),
         '320kbps'
       )
       setDownloadedIds((p) => new Set(p).add(track.id))
-      showToast(`✓ Saved “${track.name}”`)
+      showToast(
+        result.metadataEmbedded
+          ? `✓ Saved “${track.name}”`
+          : `Saved “${track.name}” without metadata`,
+        !result.metadataEmbedded
+      )
     } catch (err) {
       showToast(err.message || 'Download failed', true)
     } finally {
@@ -503,31 +518,51 @@ export default function App() {
 
   const handleDownloadAll = async () => {
     if (!tracks.length || isDownloadingAll) return
+    batchAbortRef.current?.abort()
+    const ctrl = new AbortController()
+    batchAbortRef.current = ctrl
     setIsDownloadingAll(true)
     let ok = 0
+    let untagged = 0
     let done = 0
     let idx = 0
     const worker = async () => {
-      while (idx < tracks.length) {
+      while (idx < tracks.length && !ctrl.signal.aborted) {
         const track = tracks[idx++]
         setDownloadingIds((p) => new Set(p).add(track.id))
         try {
-          await downloadTrackWithMetadata(track, 'embed', () => {}, '320kbps')
-          setDownloadedIds((p) => new Set(p).add(track.id))
-          ok++
-        } catch {}
-        finally {
-          done++
-          showToast(`Saved ${done}/${tracks.length} tracks`)
+          const result = await downloadTrackWithMetadata(track, 'embed', () => {}, '320kbps', ctrl.signal)
+          if (!ctrl.signal.aborted) {
+            setDownloadedIds((p) => new Set(p).add(track.id))
+            ok++
+            if (!result.metadataEmbedded) untagged++
+          }
+        } catch (err) {
+          if (err?.name === 'AbortError') break
+        } finally {
+          if (!ctrl.signal.aborted) {
+            done++
+            showToast(`Saved ${done}/${tracks.length} tracks`)
+          }
           setDownloadingIds((p) => { const n = new Set(p); n.delete(track.id); return n })
         }
       }
     }
     try {
       await Promise.all(Array.from({ length: Math.min(2, tracks.length) }, worker))
-      showToast(`✓ Finished ${ok}/${tracks.length} tracks`)
+      if (!ctrl.signal.aborted) {
+        showToast(
+          untagged
+            ? `Finished ${ok}/${tracks.length}; ${untagged} saved without metadata`
+            : `✓ Finished ${ok}/${tracks.length} tracks`,
+          untagged > 0
+        )
+      }
     } finally {
-      setIsDownloadingAll(false)
+      if (batchAbortRef.current === ctrl) {
+        batchAbortRef.current = null
+        setIsDownloadingAll(false)
+      }
     }
   }
 
@@ -558,12 +593,20 @@ export default function App() {
     if (!uid) {
       if (bootedForUidRef.current) {
         bootedForUidRef.current = ''
+        batchAbortRef.current?.abort()
+        abortRef.current?.abort()
         player.audioRef.current?.pause()
         setIsFullScreen(false)
         setIsQueueOpen(false)
         setIsAccountOpen(false)
         setPlaylistModal((p) => (p.open || p.track ? { open: false, track: null } : p))
         setActiveCollection(null)
+        setSearchInput('')
+        setSearchQuery('')
+        setOverview(null)
+        setTracks([])
+        setCards([])
+        syncUrl('', 'all')
       }
       return
     }
@@ -580,7 +623,19 @@ export default function App() {
   useEffect(() => {
     const onKey = (e) => {
       if (!library.user) return
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        searchInputRef.current?.focus()
+        return
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      const target = e.target
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) ||
+          target.closest('button, a, [role="button"], [role="menuitem"], [role="slider"], [role="tab"]'))
+      ) return
       if (e.code === 'Space') { e.preventDefault(); player.togglePlayPause() }
       else if (e.key === '/') { e.preventDefault(); searchInputRef.current?.focus() }
       else if (e.key === 'ArrowRight') player.seek(player.audioRef.current.currentTime + 5)
@@ -645,13 +700,14 @@ export default function App() {
 
   const topResult = overview?.topResult || null
 
-  const overviewEmpty = overview && !overview.songs.length && !overview.albums.length && !overview.artists.length && !overview.playlists.length
+  const overviewEmpty = overview && !overview.topResult && !overview.songs.length && !overview.albums.length && !overview.artists.length && !overview.playlists.length
 
-  const filteredTracks = useMemo(() => {
-    if (!activeCollection || !collectionFilter.trim()) return tracks
+  const filteredEntries = useMemo(() => {
+    const entries = tracks.map((track, idx) => ({ track, idx }))
+    if (!activeCollection || !collectionFilter.trim()) return entries
     const q = collectionFilter.trim().toLowerCase()
-    return tracks.filter((t) =>
-      (t.name || '').toLowerCase().includes(q) || (t.artist || '').toLowerCase().includes(q)
+    return entries.filter(({ track }) =>
+      (track.name || '').toLowerCase().includes(q) || (track.artist || '').toLowerCase().includes(q)
     )
   }, [activeCollection, collectionFilter, tracks])
 
@@ -694,13 +750,6 @@ export default function App() {
     }
     return items.slice(0, 6)
   }, [homeShelves, library.likes, library.playlists, library.user])
-
-  const greetingText = (() => {
-    const h = new Date().getHours()
-    const prefix = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
-    const first = (library.user?.displayName || '').trim().split(/\s+/)[0]
-    return first ? `${prefix}, ${first}` : prefix
-  })()
 
   const handleGoBack = useCallback(() => {
     if (activeCollection) {
@@ -793,6 +842,11 @@ export default function App() {
               setSearchQuery(q)
               runSearch(q, 0, false, searchType)
             }}
+            onSelectRecent={(query) => {
+              setSearchInput(query)
+              setSearchQuery(query)
+              runSearch(query, 0, false, searchType)
+            }}
             onSearchClear={handleClearSearch}
             isSearching={isSearching}
             theme={theme}
@@ -809,7 +863,7 @@ export default function App() {
             {isDiscover && !isLoading && (
               <section className="home-welcome" aria-label="Welcome back">
                 <div className="home-welcome-head">
-                  <h1>{greetingText}</h1>
+                  <h1>Discover</h1>
                   <button
                     type="button"
                     className="home-refresh-btn"
@@ -1119,9 +1173,9 @@ export default function App() {
           </div>
         )}
 
-        {filteredTracks.length > 0 && (activeCollection || (searchQuery.trim() && searchType === 'songs')) && (
+        {filteredEntries.length > 0 && (activeCollection || (searchQuery.trim() && searchType === 'songs')) && (
           <div className="track-list">
-            {filteredTracks.map((track, idx) => (
+            {filteredEntries.map(({ track, idx }) => (
               <TrackRow
                 key={`${track.id}-${idx}`}
                 track={track}
@@ -1130,14 +1184,10 @@ export default function App() {
                 isPlaying={player.isPlaying}
                 isBuffering={player.isBuffering}
                 hideAlbum={Boolean(activeCollection)}
-                onPlay={(t) => {
+                onPlay={(t, realIdx) => {
                   if (player.stateRef.current.currentTrack?.id === t.id) player.togglePlayPause()
-                  else if (activeCollection) {
-                    const realIndex = Math.max(0, tracks.findIndex((item) => item.id === t.id))
-                    player.playQueue(tracks, realIndex)
-                  } else {
-                    player.playQueue([t], 0)
-                  }
+                  else if (activeCollection) player.playQueue(tracks, realIdx)
+                  else player.playQueue([t], 0)
                 }}
                 onAddToQueue={player.addToQueue}
                 onPlayNextInQueue={player.playNextInQueue}
@@ -1157,14 +1207,26 @@ export default function App() {
         {activeCollection && !isLoading && tracks.length === 0 && (
           <div className="empty-state">
             <h3>{activeCollection.type === 'liked' ? 'No liked songs yet' : 'This playlist is empty'}</h3>
-            <p>Search for tracks above and tap Heart or Add to playlist to build your collection.</p>
+            <p>
+              {activeCollection.type === 'liked'
+                ? 'Search for tracks and tap the heart to save them here.'
+                : 'Search for tracks and add them to this playlist.'}
+            </p>
+            <button type="button" className="empty-action-btn" onClick={() => searchInputRef.current?.focus()}>
+              <Search size={14} />
+              <span>Search music</span>
+            </button>
           </div>
         )}
 
-        {activeCollection && tracks.length > 0 && filteredTracks.length === 0 && (
+        {activeCollection && tracks.length > 0 && filteredEntries.length === 0 && (
           <div className="empty-state">
             <h3>No tracks match “{collectionFilter.trim()}”</h3>
-            <p>Clear the filter to see all tracks.</p>
+            <p>Remove the filter to see all tracks in this collection.</p>
+            <button type="button" className="empty-action-btn" onClick={() => setCollectionFilter('')}>
+              <X size={14} />
+              <span>Clear filter</span>
+            </button>
           </div>
         )}
 
@@ -1220,16 +1282,38 @@ export default function App() {
           (searchQuery.trim() && searchType !== 'all' && tracks.length === 0 && cards.length === 0)
         ) && (
           <div className="empty-state">
-            <h3>{loadError ? 'Could not load content' : searchQuery.trim() ? 'No matches found' : 'Nothing here yet'}</h3>
-            <p>{loadError || 'Try another search term or refresh the feed.'}</p>
-            <button
-              type="button"
-              className="retry-btn"
-              onClick={() => (searchQuery.trim() ? runSearch(searchQuery, 0, false, searchType) : fetchHome(true))}
-            >
-              <RefreshCw size={14} />
-              <span>Retry</span>
-            </button>
+            <h3>
+              {loadError
+                ? 'Could not load content'
+                : searchQuery.trim()
+                  ? `No results for “${searchQuery.trim()}”`
+                  : 'Nothing here yet'}
+            </h3>
+            <p>
+              {loadError || (searchQuery.trim()
+                ? 'Try another title, artist, or spelling.'
+                : 'Refresh the feed to try again.')}
+            </p>
+            {loadError ? (
+              <button
+                type="button"
+                className="retry-btn"
+                onClick={() => (searchQuery.trim() ? runSearch(searchQuery, 0, false, searchType) : fetchHome(true))}
+              >
+                <RefreshCw size={14} />
+                <span>Retry</span>
+              </button>
+            ) : searchQuery.trim() ? (
+              <button type="button" className="empty-action-btn" onClick={handleClearSearch}>
+                <X size={14} />
+                <span>Clear search</span>
+              </button>
+            ) : (
+              <button type="button" className="retry-btn" onClick={() => fetchHome(true)}>
+                <RefreshCw size={14} />
+                <span>Refresh feed</span>
+              </button>
+            )}
           </div>
         )}
           </main>

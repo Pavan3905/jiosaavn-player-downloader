@@ -3,3 +3,7 @@
 .vscode
 *.log
 README.md
+.env
+.env.*
+*.env
+atlas-credentials.env

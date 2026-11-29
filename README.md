@@ -31,6 +31,12 @@ npm run dev:frontend
 
 Enable **Google** and **Email/Password** in Firebase Authentication -> Sign-in method, and provide `MONGODB_URI`, `MONGODB_DB`, `FIREBASE_PROJECT_ID`, and `VITE_FIREBASE_*` in `.env` (or Vercel project settings).
 
+## Deployment safety
+
+- Keep database credentials in Vercel environment variables, never in frontend `VITE_` variables or committed files. Rotate any credential shared publicly and update `MONGODB_URI` before redeploying.
+- If MongoDB Atlas uses `0.0.0.0/0` for a Vercel Hobby deployment, use a unique database user with only the permissions the app needs.
+- The built-in in-memory API limiter is per server instance, so use Vercel Firewall for production-wide protection. On Hobby, configure its single rate-limit rule for `/api/search/` by client IP (start at 60 requests per 60 seconds), observe it in log mode, then switch to rate limiting with a `429` action. Avoid applying that limit to `/api/stream` or `/api/download`, which can be requested repeatedly during normal playback. Vercel tracks counters per region, so this is not a single global counter.
+
 ## Scripts
 
 - `npm run dev` — Start the Node.js API server on port `3000`

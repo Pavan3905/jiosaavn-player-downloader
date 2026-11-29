@@ -126,7 +126,7 @@ export function Player({
           <button type="button" className="ctrl-btn" onClick={onPlayPrev} title="Previous" aria-label="Previous track">
             <SkipBack size={17} />
           </button>
-          <button type="button" className={`play-btn ${isPlaying ? 'playing' : ''}`} onClick={onTogglePlayPause} title={isBuffering ? 'Buffering' : isPlaying ? 'Pause (Space)' : 'Play (Space)'} aria-label={isPlaying ? 'Pause' : 'Play'}>
+          <button type="button" className={`play-btn ${isPlaying ? 'playing' : ''}`} onClick={onTogglePlayPause} title={isBuffering ? 'Buffering' : isPlaying ? 'Pause (Space)' : 'Play (Space)'} aria-label={isBuffering ? 'Buffering' : isPlaying ? 'Pause' : 'Play'} aria-busy={isBuffering}>
             {isBuffering ? <Loader2 size={17} className="spin" /> : isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
           </button>
           <button type="button" className="ctrl-btn" onClick={onPlayNext} title="Next" aria-label="Next track">
@@ -169,7 +169,7 @@ export function Player({
           {isDownloading ? <Loader2 size={16} className="spin" /> : isDownloaded ? <Check size={16} /> : <Download size={16} />}
         </button>
 
-        <button type="button" className={`play-btn show-mobile-only ${isPlaying ? 'playing' : ''}`} onClick={() => { navigator.vibrate?.(6); onTogglePlayPause() }} aria-label={isPlaying ? 'Pause' : 'Play'}>
+        <button type="button" className={`play-btn show-mobile-only ${isPlaying ? 'playing' : ''}`} onClick={() => { navigator.vibrate?.(6); onTogglePlayPause() }} aria-label={isBuffering ? 'Buffering' : isPlaying ? 'Pause' : 'Play'} aria-busy={isBuffering}>
           {isBuffering ? <Loader2 size={18} className="spin" /> : isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
         </button>
 

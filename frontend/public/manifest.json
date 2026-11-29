@@ -1,15 +1,15 @@
 {
   "name": "music",
   "short_name": "music",
-  "description": "Minimal music player and downloader.",
+  "description": "Search, play, and organize music with synced lyrics.",
   "start_url": "/",
   "id": "/",
   "scope": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
   "orientation": "any",
-  "background_color": "#09090b",
-  "theme_color": "#f4f4f5",
+  "background_color": "#111210",
+  "theme_color": "#111210",
   "categories": ["music", "audio"],
   "icons": [
     {

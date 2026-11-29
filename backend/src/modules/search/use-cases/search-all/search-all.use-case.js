@@ -4,12 +4,12 @@ import { createSearchPayload } from '../../helpers/index.js';
 import { HTTPException } from 'hono/http-exception';
 export class SearchAllUseCase {
     async execute(query) {
-        const { data } = await useFetch({
+        const { data, ok } = await useFetch({
             endpoint: Endpoints.search.all,
             params: { query }
         });
-        if (!data)
-            throw new HTTPException(404, { message: `no results found for ${query}` });
+        if (!ok || !data)
+            throw new HTTPException(502, { message: 'Search provider unavailable' });
         return createSearchPayload(data);
     }
 }

@@ -1,10 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import app from '../src/app.js'
+import app, { App } from '../src/app.js'
+import { createLibraryRoutes } from '../src/modules/library/library.routes.js'
 import { rankSongs, pickTopResult, getReleaseTimestamp } from '../src/modules/search/helpers/search-rank.helper.js'
 import { pickBestLrclibMatch } from '../src/modules/songs/services/song.service.js'
 import { parseLrcLyrics, normalizeTrack, getAudioCandidates } from '../../frontend/src/utils/helpers.js'
 import { tagMp4 } from '../../frontend/src/utils/audioTagger.js'
+import { TrackSnapshotSchema } from '../src/modules/library/library.routes.js'
 
 test('API health root returns music API banner', async () => {
   const res = await app.request('/')
@@ -17,6 +19,19 @@ test('API health root returns music API banner', async () => {
 test('GET /api/search/overview rejects missing query with 400', async () => {
   const res = await app.request('/api/search/overview')
   assert.equal(res.status, 400)
+})
+
+test('GET /api/search/overview reports upstream failures instead of empty success', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response('upstream unavailable', { status: 503 })
+  try {
+    const res = await app.request('/api/search/overview?query=network+failure')
+    assert.equal(res.status, 502)
+    const json = await res.json()
+    assert.equal(json.success, false)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
 
 test('GET /api/stream rejects non-saavncdn hosts with 403', async () => {
@@ -171,4 +186,99 @@ test('GET /api/me/library with dummy token returns 503 when DB/Firebase unconfig
   const configured = Boolean(process.env.MONGODB_URI && (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID))
   assert.equal(res.status, configured ? 401 : 503)
   assert.equal(res.headers.get('cache-control'), 'private, no-store')
+})
+
+test('library database failures are not misreported as authentication failures', async () => {
+  const libraryRoutes = createLibraryRoutes({
+    isConfigured: () => true,
+    verifyToken: async () => ({ uid: 'test-user' }),
+    getDatabase: async () => {
+      throw new Error('database connection details')
+    }
+  })
+
+  const res = await libraryRoutes.request('/library', {
+    headers: { Authorization: 'Bearer valid-test-token' }
+  })
+
+  assert.equal(res.status, 500)
+})
+
+test('unhandled API errors are logged and do not expose internal messages', async () => {
+  const testApp = new App([]).getApp()
+  testApp.get('/test/internal-error', () => {
+    throw new Error('sensitive database connection detail')
+  })
+
+  const originalConsoleError = console.error
+  console.error = () => {}
+  try {
+    const res = await testApp.request('/test/internal-error')
+    assert.equal(res.status, 500)
+    const json = await res.json()
+    assert.equal(json.message, 'Internal server error')
+    assert.doesNotMatch(JSON.stringify(json), /sensitive database connection detail/)
+  } finally {
+    console.error = originalConsoleError
+  }
+})
+
+test('tagMp4 embeds metadata and lyrics even when cover artwork is null', () => {
+  const makeBox = (type, payloadSize = 0) => {
+    const out = new Uint8Array(8 + payloadSize)
+    new DataView(out.buffer).setUint32(0, out.length)
+    for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i)
+    return out
+  }
+  const ftyp = makeBox('ftyp', 4)
+  const moov = makeBox('moov', 8)
+  const mdat = makeBox('mdat', 8)
+  const combined = new Uint8Array(ftyp.length + moov.length + mdat.length)
+  combined.set(ftyp, 0)
+  combined.set(moov, ftyp.length)
+  combined.set(mdat, ftyp.length + moov.length)
+
+  const tagged = tagMp4(combined, {
+    title: 'No Cover Track',
+    artist: 'No Cover Artist',
+    album: 'Single',
+    lyrics: '[00:01.00]Hello line',
+    cover: null
+  })
+  const text = new TextDecoder().decode(tagged)
+  assert.ok(text.includes('No Cover Track'))
+  assert.ok(text.includes('Hello line'))
+})
+
+test('TrackSnapshotSchema enforces https:// URLs while allowing empty strings', () => {
+  const valid = TrackSnapshotSchema.safeParse({
+    id: 'abc123',
+    name: 'Song',
+    image: 'https://c.saavncdn.com/cover.jpg',
+    url: ''
+  })
+  assert.equal(valid.success, true)
+
+  const unsafe = TrackSnapshotSchema.safeParse({
+    id: 'abc123',
+    name: 'Song',
+    image: 'javascript:alert(1)'
+  })
+  assert.equal(unsafe.success, false)
+
+  const plainHttp = TrackSnapshotSchema.safeParse({
+    id: 'abc123',
+    name: 'Song',
+    url: 'http://insecure.example.com'
+  })
+  assert.equal(plainHttp.success, false)
+})
+
+test('GET /api/download uses media rate-limit bucket above 120 req/min', async () => {
+  for (let i = 0; i < 125; i++) {
+    const res = await app.request('/api/download?url=https://example.com/track.m4a', {
+      headers: { 'x-forwarded-for': '198.51.100.77' }
+    })
+    assert.equal(res.status, 403)
+  }
 })

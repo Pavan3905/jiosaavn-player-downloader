@@ -31,7 +31,8 @@ export function PlaylistModal({
     if (!name.trim() || creating) return
     setCreating(true)
     try {
-      await onCreatePlaylist(name.trim(), track)
+      const created = await onCreatePlaylist(name.trim(), track)
+      if (!created) return
       setName('')
       onClose()
     } finally {
@@ -43,7 +44,8 @@ export function PlaylistModal({
     if (!track || busyId) return
     setBusyId(plId)
     try {
-      await onAddTrackToPlaylist(plId, track)
+      const updated = await onAddTrackToPlaylist(plId, track)
+      if (!updated) return
       onClose()
     } finally {
       setBusyId(null)
