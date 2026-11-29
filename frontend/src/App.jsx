@@ -36,6 +36,8 @@ const SEARCH_CATEGORIES = [
 ]
 const HOME_LANGS = ['All', 'Hindi', 'Telugu', 'Tamil', 'Kannada', 'Malayalam', 'Punjabi']
 const HOME_CLIENT_TTL_MS = 2 * 60 * 1000
+const QUEUE_DOCK_MIN_WIDTH = 1280
+const MOBILE_NAV_MAX_WIDTH = 960
 
 export default function App() {
   const searchInputRef = useRef(null)
@@ -92,7 +94,9 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [collectionFilter, setCollectionFilter] = useState('')
-  const [isDesktopWide, setIsDesktopWide] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1180 : true))
+  const [isQueueDocked, setIsQueueDocked] = useState(() => (
+    typeof window !== 'undefined' ? window.innerWidth >= QUEUE_DOCK_MIN_WIDTH : true
+  ))
   const [isFullScreen, setIsFullScreen] = useState(false)
   const [fsTab, setFsTab] = useState('artwork')
   const [isQueueOpen, setIsQueueOpen] = useState(false)
@@ -112,16 +116,21 @@ export default function App() {
   })
 
   useEffect(() => {
-    const onResize = () => setIsDesktopWide(window.innerWidth >= 1180)
+    const onResize = () => {
+      const width = window.innerWidth
+      setIsQueueDocked(width >= QUEUE_DOCK_MIN_WIDTH)
+      if (width <= MOBILE_NAV_MAX_WIDTH) setSidebarCollapsed(false)
+      else setMobileNavOpen(false)
+    }
     window.addEventListener('resize', onResize, { passive: true })
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
   useEffect(() => {
-    const overlayOpen = isFullScreen || (isQueueOpen && !isDesktopWide) || isAccountOpen || playlistModal.open || mobileNavOpen
+    const overlayOpen = isFullScreen || (isQueueOpen && !isQueueDocked) || isAccountOpen || playlistModal.open || mobileNavOpen
     document.body.style.overflow = overlayOpen ? 'hidden' : ''
     return () => { document.body.style.overflow = '' }
-  }, [isFullScreen, isQueueOpen, isDesktopWide, isAccountOpen, playlistModal.open, mobileNavOpen])
+  }, [isFullScreen, isQueueOpen, isQueueDocked, isAccountOpen, playlistModal.open, mobileNavOpen])
 
   useEffect(() => {
     setCollectionFilter('')
@@ -1319,7 +1328,7 @@ export default function App() {
           </main>
         </div>
 
-        {isDesktopWide && !isFullScreen && (
+        {isQueueDocked && !isFullScreen && (
           <QueueDrawer
             isOpen={isQueueOpen}
             onClose={() => setIsQueueOpen(false)}
@@ -1382,7 +1391,6 @@ export default function App() {
         onClose={() => setIsFullScreen(false)}
         audioRef={player.audioRef}
         currentTrack={player.currentTrack}
-        nextTrack={player.queue[player.currentIndex + 1] || null}
         isPlaying={player.isPlaying}
         isBuffering={player.isBuffering}
         shuffle={player.shuffle}
@@ -1406,7 +1414,7 @@ export default function App() {
         onAddToPlaylist={openPlaylistPicker}
       />
 
-      {(!isDesktopWide || isFullScreen) && (
+      {(!isQueueDocked || isFullScreen) && (
         <QueueDrawer
           isOpen={isQueueOpen}
           onClose={() => setIsQueueOpen(false)}

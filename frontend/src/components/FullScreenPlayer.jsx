@@ -16,7 +16,8 @@ import {
   Copy,
   Check,
   Heart,
-  FolderPlus
+  FolderPlus,
+  MoreHorizontal
 } from 'lucide-react'
 import { fetchLyricsCached, FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
 import { useAudioTime } from '../utils/useAudioTime.js'
@@ -28,7 +29,6 @@ export function FullScreenPlayer({
   onClose,
   audioRef,
   currentTrack,
-  nextTrack = null,
   isPlaying,
   isBuffering,
   shuffle,
@@ -145,7 +145,7 @@ export function FullScreenPlayer({
           x: t.clientX,
           y: t.clientY,
           t: Date.now(),
-          skip: Boolean(e.target.closest('button, input, .seek-track, .fs-lyrics'))
+          skip: Boolean(e.target.closest('button, input, summary, .fs-mobile-actions, .seek-track, .fs-lyrics'))
         }
       }}
       onTouchEnd={(e) => {
@@ -239,6 +239,48 @@ export function FullScreenPlayer({
             >
               {isDownloading ? <Loader2 size={18} className="spin" /> : isDownloaded ? <Check size={18} /> : <Download size={18} />}
             </button>
+            <details className="fs-mobile-actions">
+              <summary className="fs-btn" aria-label="More track actions" title="More track actions">
+                <MoreHorizontal size={20} />
+              </summary>
+              <div className="fs-mobile-actions-panel" role="group" aria-label="More track actions">
+                {onAddToPlaylist && (
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.currentTarget.closest('details').open = false
+                      onAddToPlaylist(currentTrack)
+                    }}
+                  >
+                    <FolderPlus size={17} />
+                    <span>Add to playlist</span>
+                  </button>
+                )}
+                {onToggleQueue && (
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.currentTarget.closest('details').open = false
+                      onToggleQueue()
+                    }}
+                  >
+                    <ListMusic size={17} />
+                    <span>Queue ({queueCount})</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={isDownloading}
+                  onClick={(event) => {
+                    event.currentTarget.closest('details').open = false
+                    onDownload(currentTrack)
+                  }}
+                >
+                  {isDownloading ? <Loader2 size={17} className="spin" /> : isDownloaded ? <Check size={17} /> : <Download size={17} />}
+                  <span>{isDownloading ? 'Saving…' : isDownloaded ? 'Saved in session' : 'Download track'}</span>
+                </button>
+              </div>
+            </details>
           </div>
         </header>
 
@@ -377,9 +419,6 @@ export function FullScreenPlayer({
             </button>
           </div>
 
-          <div className="fs-up-next" aria-live="polite">
-            {nextTrack ? `Up next · ${nextTrack.name}` : '\u00A0'}
-          </div>
         </div>
       </div>
     </div>
