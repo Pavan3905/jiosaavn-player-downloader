@@ -3355,3 +3355,140 @@ body { background-image: none; }
   .web-shell.has-player .web-main-pane { padding-bottom: calc(132px + 2 * env(safe-area-inset-bottom, 0px)); }
   .fs-art.playing { animation: none; }
 }
+
+/* 24. Complete flow polish: auth, library management, queue and listening */
+.auth-shell {
+  min-height: 100svh;
+  background:
+    radial-gradient(ellipse 55% 42% at 50% 8%, rgba(30, 215, 96, .09), transparent 70%),
+    var(--bg);
+}
+.auth-topbar { max-width: 1480px; }
+.auth-back-btn { background: transparent; border-color: transparent; }
+.auth-stage { max-width: 520px; padding: 30px 24px 56px; }
+.auth-card {
+  max-width: 440px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #121212;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .24);
+}
+.auth-panel { padding: clamp(24px, 5vw, 40px); }
+.auth-brand { margin-bottom: 28px; }
+.auth-heading h1 { font-size: clamp(24px, 3vw, 30px); letter-spacing: -.04em; }
+.auth-tabs { border: 0; border-radius: 999px; background: #242424; }
+.auth-tab { border-radius: 999px; }
+.auth-tab.active { background: #fff; color: #111; box-shadow: none; }
+.auth-google-btn { border-radius: 999px; background: transparent; }
+.auth-google-btn:hover { background: #242424; }
+.auth-input-wrap { min-height: 48px; border-radius: 6px; background: #242424; }
+.auth-input-wrap:focus-within { outline: 1px solid #fff; border-color: transparent; }
+.auth-submit-btn { min-height: 48px; border-radius: 999px; font-weight: 750; }
+.auth-link-btn, .auth-forgot-btn { color: var(--accent-text); }
+.auth-link-btn:hover, .auth-forgot-btn:hover { color: var(--text); }
+
+.modal-overlay { padding: 20px; backdrop-filter: blur(4px); }
+.sheet-modal {
+  width: min(100%, 440px);
+  max-height: min(84svh, 680px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #181818;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, .48);
+}
+.sheet-head { min-height: 60px; padding: 12px 18px; }
+.sheet-head h2 { font-size: 16px; }
+.sheet-body { padding: 16px 18px 20px; }
+.sheet-input, .sheet-track-preview { border-radius: 7px; }
+.btn-sheet-icon { width: 42px; height: 42px; border-radius: 50%; }
+.sheet-playlist-row { min-height: 58px; border-radius: 7px; }
+.sheet-pl-thumb, .sheet-track-preview img { border-radius: 4px; }
+.account-profile { padding: 8px 0 12px; }
+.account-avatar, .account-avatar.fallback { width: 60px; height: 60px; }
+.account-stats { gap: 8px; }
+.account-stat { border-radius: 7px; }
+.btn-sheet-secondary { border-radius: 999px; }
+
+.drawer-overlay { padding: 8px; background: rgba(0, 0, 0, .62); backdrop-filter: blur(5px); }
+.drawer-panel.queue-drawer {
+  width: min(420px, calc(100vw - 16px));
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #121212;
+  box-shadow: 0 20px 70px rgba(0, 0, 0, .46);
+}
+.drawer-header { min-height: 68px; }
+.drawer-title-group h2 { font-size: 16px; }
+.drawer-subtitle { color: #a7a7a7; }
+.drawer-sleep { margin-inline: 14px; border-radius: 8px; }
+.sleep-pill { border-radius: 999px; }
+.queue-list { padding-inline: 8px; }
+.queue-item { border-radius: 6px; }
+.queue-item.current { box-shadow: inset 3px 0 var(--accent); }
+.queue-item-thumb { border-radius: 3px; }
+.docked-queue { border: 1px solid #282828; border-radius: 8px; background: #121212; }
+
+.collection-hero {
+  min-height: 260px;
+  align-items: end;
+  gap: clamp(18px, 4vw, 32px);
+  padding: clamp(20px, 4vw, 36px);
+  background: linear-gradient(140deg, #343434, #202020 72%);
+}
+.collection-title { line-height: 1.04; overflow-wrap: anywhere; }
+.collection-meta { color: #d0d0d0; }
+.collection-actions { flex-wrap: wrap; }
+.btn-collection-play { min-height: 46px; padding-inline: 24px; }
+.track-table { min-width: 0; }
+
+.player-dock { z-index: 80; }
+.player-track, .player-info, .player-right { min-width: 0; }
+.player-title, .player-artist { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-shell { width: min(100%, 1120px); max-width: none; }
+.fs-art-wrap { width: min(100%, 500px); max-height: min(54svh, 500px); aspect-ratio: 1; }
+.fs-art { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; }
+.fs-mode-pill { border-radius: 999px; }
+.fs-transport .fs-play { width: 56px; height: 56px; border-radius: 50%; }
+.fs-footer { width: min(100%, 720px); margin-inline: auto; }
+
+@media (max-width: 960px) {
+  .auth-shell { min-height: 100svh; }
+  .auth-stage { min-height: calc(100svh - 70px); }
+  .collection-hero { min-height: 220px; }
+  .docked-queue { max-height: 42svh; overflow: auto; }
+}
+@media (max-width: 640px) {
+  .auth-topbar { padding: 12px 16px; }
+  .auth-stage { min-height: calc(100svh - 62px); padding: 12px 16px 28px; }
+  .auth-card { border-radius: 10px; }
+  .auth-panel { padding: 24px 20px; }
+  .modal-overlay { align-items: end; padding: 8px; }
+  .sheet-modal { width: 100%; max-height: min(82svh, 680px); border-radius: 14px 14px 8px 8px; }
+  .sheet-head { padding-inline: 16px; }
+  .sheet-body { padding: 14px 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
+  .drawer-overlay { padding: 0; align-items: end; }
+  .drawer-panel.queue-drawer { width: 100%; max-height: min(82svh, 760px); border-radius: 14px 14px 0 0; }
+  .drawer-sleep { flex-wrap: wrap; }
+  .collection-hero { min-height: 0; align-items: start; padding: 18px; }
+  .collection-cover-box { width: clamp(104px, 32vw, 148px); flex: 0 0 auto; }
+  .collection-title { font-size: clamp(24px, 8vw, 36px); }
+  .collection-actions { gap: 8px; }
+  .player-dock { grid-template-columns: minmax(0, 1fr) auto; }
+  .fs-shell { min-height: 100svh; padding: max(12px, env(safe-area-inset-top, 0px)) 18px max(18px, env(safe-area-inset-bottom, 0px)); gap: 12px; }
+  .fs-head { grid-template-columns: 1fr auto 1fr; }
+  .fs-head-actions { gap: 0; }
+  .fs-art-wrap { width: min(82vw, 430px); max-height: 42svh; margin: 0 auto; }
+  .fs-stage { min-height: 0; gap: 14px; }
+  .fs-meta { text-align: center; }
+  .fs-footer { width: 100%; }
+  .fs-transport { justify-content: space-between; gap: clamp(8px, 4vw, 24px); }
+  .fs-transport .fs-play { width: 58px; height: 58px; flex: 0 0 58px; }
+}
+@media (max-width: 380px) {
+  .auth-panel { padding: 20px 16px; }
+  .auth-stage { padding-inline: 10px; }
+  .fs-shell { padding-inline: 12px; }
+  .fs-head .fs-mode-switch { max-width: 132px; }
+  .fs-transport { gap: 4px; }
+  .fs-transport .fs-play { width: 52px; height: 52px; flex-basis: 52px; }
+}
