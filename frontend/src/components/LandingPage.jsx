@@ -1,10 +1,10 @@
 import React from 'react'
-import { Disc3, FileText, Heart, Moon, Music2, Sun } from 'lucide-react'
+import { Heart, Moon, Music2, Search, Sun } from 'lucide-react'
 
 const FEATURES = [
-  { icon: Disc3, title: 'Playback' },
-  { icon: FileText, title: 'Lyrics' },
-  { icon: Heart, title: 'Your library' }
+  { icon: Search, title: 'Find music' },
+  { icon: Music2, title: 'Listen your way' },
+  { icon: Heart, title: 'Keep your favorites' }
 ]
 
 export function LandingPage({ theme, onToggleTheme, onOpenAuth }) {
@@ -25,11 +25,7 @@ export function LandingPage({ theme, onToggleTheme, onOpenAuth }) {
           >
             {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
           </button>
-          <button
-            type="button"
-            className="landing-btn-ghost"
-            onClick={() => onOpenAuth('signin')}
-          >
+          <button type="button" className="landing-btn-ghost" onClick={() => onOpenAuth('signin')}>
             Sign in
           </button>
         </div>
@@ -38,37 +34,28 @@ export function LandingPage({ theme, onToggleTheme, onOpenAuth }) {
       <main className="landing-main">
         <section className="landing-hero" aria-labelledby="landing-title">
           <div className="landing-copy">
-            <h1 className="landing-title" id="landing-title">Discover music</h1>
+            <p className="landing-eyebrow">YOUR MUSIC SPACE</p>
+            <h1 className="landing-title" id="landing-title">A quieter way to enjoy music.</h1>
             <p className="landing-subtitle">
-              Search and play tracks, follow lyrics, and save your library.
+              Find the songs you love, follow along with lyrics, and keep your favorites close.
             </p>
             <div className="landing-cta-row">
-              <button
-                type="button"
-                className="landing-cta-primary"
-                onClick={() => onOpenAuth('signup')}
-              >
-                Create account
+              <button type="button" className="landing-cta-primary" onClick={() => onOpenAuth('signup')}>
+                Get started
+              </button>
+              <button type="button" className="landing-cta-secondary" onClick={() => onOpenAuth('signin')}>
+                I already have an account
               </button>
             </div>
 
-            <section className="landing-features" aria-label="Features">
+            <ul className="landing-features" aria-label="Features">
               {FEATURES.map(({ icon: Icon, title }) => (
-                <div key={title} className="landing-feature-card">
+                <li key={title} className="landing-feature-card">
                   <Icon size={16} aria-hidden="true" />
-                  <h2>{title}</h2>
-                </div>
+                  <span>{title}</span>
+                </li>
               ))}
-            </section>
-          </div>
-
-          <div className="landing-preview" aria-hidden="true">
-            <div className="record-disc">
-              <span className="record-label"><Music2 size={19} /></span>
-            </div>
-            <div className="record-sleeve">
-              <span className="record-sleeve-mark" />
-            </div>
+            </ul>
           </div>
         </section>
       </main>

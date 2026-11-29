@@ -2743,10 +2743,10 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   --text: #edf0f1;
   --text-2: #aab1b5;
   --text-3: #7d878d;
-  --accent: #91b4aa;
-  --accent-ink: #101a17;
-  --accent-soft: rgba(145, 180, 170, .11);
-  --accent-text: #a8c8be;
+  --accent: #b6a4c9;
+  --accent-ink: #1c1721;
+  --accent-soft: rgba(182, 164, 201, .12);
+  --accent-text: #d1bfdf;
   --danger: #d58e88;
   --glass: rgba(21, 24, 26, .96);
   --dock-bg: #191c1f;
@@ -2778,14 +2778,14 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   --text: #202724;
   --text-2: #5f6b66;
   --text-3: #828d87;
-  --accent: #4e776a;
+  --accent: #806a92;
   --accent-ink: #fff;
-  --accent-soft: rgba(78, 119, 106, .10);
-  --accent-text: #41685c;
+  --accent-soft: rgba(128, 106, 146, .1);
+  --accent-text: #705a82;
   --danger: #a94e48;
   --glass: rgba(248, 249, 248, .97);
   --dock-bg: #fff;
-  --fs-bg: #f5f6f5;
+  --fs-bg: #f6f3f8;
   --fs-surface: rgba(32, 39, 36, .06);
   --fs-surface-hover: rgba(32, 39, 36, .1);
   --fs-border: rgba(32, 39, 36, .11);
@@ -2813,6 +2813,48 @@ button:active:not(:disabled) { transform: none; }
 .search-recent-popover, .track-mobile-menu-panel, .fs-mobile-actions-panel { border-radius: 9px; box-shadow: var(--shadow-lg); backdrop-filter: none; }
 .container { max-width: 1380px; padding-top: 28px; }
 .home-welcome-head h1 { font-weight: 650; letter-spacing: -.035em; }
+.home-eyebrow, .landing-eyebrow { color: var(--text-3); font-size: 10px; font-weight: 700; letter-spacing: .12em; }
+.home-heading-copy p { margin-top: 5px; color: var(--text-2); font-size: 13px; }
+.discover-spotlight {
+  position: relative;
+  isolation: isolate;
+  min-height: 208px;
+  margin: 22px 0 28px;
+  padding: 22px 26px;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 164px minmax(0, 1fr);
+  align-items: center;
+  gap: 26px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 90%, var(--accent-soft));
+}
+.spotlight-backdrop {
+  position: absolute;
+  z-index: -2;
+  inset: -35%;
+  width: 170%;
+  height: 170%;
+  object-fit: cover;
+  opacity: .17;
+  filter: blur(54px) saturate(.65);
+}
+.discover-spotlight::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--surface) 78%, transparent), color-mix(in srgb, var(--surface) 92%, transparent) 48%, color-mix(in srgb, var(--surface) 72%, transparent));
+}
+.spotlight-cover-wrap { width: 164px; aspect-ratio: 1; overflow: hidden; border-radius: 8px; box-shadow: 0 12px 30px rgba(0, 0, 0, .2); }
+.spotlight-cover { display: block; width: 100%; height: 100%; object-fit: cover; }
+.spotlight-copy { min-width: 0; max-width: 520px; }
+.spotlight-kicker { color: var(--accent-text); font-size: 10px; font-weight: 700; letter-spacing: .13em; }
+.spotlight-copy h2 { margin-top: 8px; font-size: clamp(22px, 3vw, 32px); line-height: 1.15; letter-spacing: -.04em; font-weight: 650; overflow-wrap: anywhere; }
+.spotlight-copy p { margin-top: 7px; color: var(--text-2); font-size: 13px; }
+.spotlight-play { min-height: 38px; margin-top: 17px; padding: 0 13px; display: inline-flex; align-items: center; gap: 8px; border-radius: 7px; background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 650; }
+.spotlight-play:hover { box-shadow: var(--shadow-glow); }
 .quick-access-title { color: var(--text-2); font-size: 13px; }
 .resume-tile { background: var(--surface); border-color: var(--border); border-radius: 8px; box-shadow: none; }
 .resume-tile::before { display: none; }
@@ -2834,9 +2876,13 @@ button:active:not(:disabled) { transform: none; }
 .music-card:hover, .music-card:focus-within { background: var(--surface); border-color: var(--border); transform: none; box-shadow: none; }
 .music-card.is-current { background: var(--accent-soft); border-color: var(--border); }
 .card-cover-wrap { border-radius: 6px; box-shadow: none; }
+.card-cover-button { position: absolute; inset: 0; display: block; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; }
 .card-cover-wrap::after { display: none; }
 .card-cover { transition: none; }
 .music-card:hover .card-cover { transform: none; }
+.card-title-button { display: block; width: 100%; color: var(--text); text-align: left; font-weight: 600; line-height: 1.45; }
+.card-title-button:hover { color: var(--text); }
+.artist-card .card-title-button { text-align: center; }
 .card-play-fab { background: var(--surface-2); color: var(--text); box-shadow: none; }
 .card-play-fab:hover { background: var(--surface-3); }
 .card-dl-fab { background: var(--surface); }
@@ -2896,8 +2942,13 @@ button:active:not(:disabled) { transform: none; }
 .landing-main { max-width: 1080px; }
 .landing-hero { grid-template-columns: 1fr; }
 .landing-preview { display: none; }
-.landing-copy { max-width: 580px; }
-.landing-title { font-weight: 650; letter-spacing: -.04em; }
+.landing-copy { max-width: 620px; gap: 18px; }
+.landing-title { max-width: 620px; font-size: clamp(42px, 6vw, 68px); font-weight: 650; letter-spacing: -.045em; line-height: 1.02; }
+.landing-eyebrow { margin-bottom: -6px; }
+.landing-cta-secondary { min-height: 44px; padding: 0 12px; color: var(--text-2); font-size: 13px; font-weight: 550; }
+.landing-cta-secondary:hover { color: var(--text); }
+.landing-features { list-style: none; gap: 10px 24px; margin-top: 10px; }
+.landing-feature-card { gap: 8px; font-size: 12px; }
 .landing-cta-primary { background: var(--accent); color: var(--accent-ink); }
 .landing-cta-primary:hover { filter: none; transform: none; }
 .landing-feature-card { color: var(--text-2); }
@@ -2928,6 +2979,12 @@ button:active:not(:disabled) { transform: none; }
 @media (max-width: 640px) {
   .container { padding: 22px 16px 32px; }
   .home-welcome { margin-bottom: 20px; }
+  .discover-spotlight { min-height: 134px; grid-template-columns: 92px minmax(0, 1fr); gap: 14px; margin: 16px 0 22px; padding: 13px; }
+  .spotlight-cover-wrap { width: 92px; border-radius: 6px; }
+  .spotlight-kicker { font-size: 9px; }
+  .spotlight-copy h2 { margin-top: 5px; font-size: 17px; }
+  .spotlight-copy p { margin-top: 4px; font-size: 11px; }
+  .spotlight-play { min-height: 34px; margin-top: 10px; padding-inline: 10px; font-size: 11px; }
   .quick-resume-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .resume-tile { height: 58px; padding: 5px 8px; }
   .resume-thumb { width: 46px; height: 46px; }
@@ -2969,3 +3026,72 @@ button:active:not(:disabled) { transform: none; }
 }
 @keyframes wave { to { height: 14px; } }
 @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+/* 22. Soft listening atmosphere */
+:root {
+  --ease-calm: cubic-bezier(.2, .75, .25, 1);
+  --shadow-glow: 0 0 24px rgba(182, 164, 201, .10);
+}
+[data-theme="light"] { --shadow-glow: 0 0 24px rgba(128, 106, 146, .09); }
+body {
+  background-image:
+    radial-gradient(ellipse 55% 34% at 82% 0%, rgba(182, 164, 201, .07), transparent 70%),
+    linear-gradient(180deg, color-mix(in srgb, var(--bg) 96%, var(--accent-soft)), var(--bg) 48%);
+}
+[data-theme="light"] body {
+  background-image:
+    radial-gradient(ellipse 55% 34% at 82% 0%, rgba(128, 106, 146, .07), transparent 70%),
+    linear-gradient(180deg, #faf8fb, var(--bg) 52%);
+}
+.music-card { transition: background-color 260ms ease, border-color 260ms ease, transform 500ms var(--ease-calm); }
+.music-card:hover, .music-card:focus-within { transform: translateY(-2px); }
+.card-cover { transition: transform 900ms var(--ease-calm), filter 500ms ease; }
+.music-card:hover .card-cover { transform: scale(1.018); filter: saturate(1.04); }
+.card-play-fab, .resume-play-fab, .top-result-fab {
+  transition: background-color 250ms ease, color 250ms ease, transform 260ms var(--ease-calm), box-shadow 350ms ease;
+}
+.card-play-fab:hover, .resume-play-fab:hover, .top-result-fab:hover { box-shadow: var(--shadow-glow); }
+button:active:not(:disabled) { transform: scale(.985); }
+.seek-wave-clip { display: block; color: var(--accent-text); filter: drop-shadow(0 0 5px var(--accent-soft)); }
+.seek-flat-fill { background: var(--accent); }
+.seek-rail { background: color-mix(in srgb, var(--text-3) 24%, transparent); }
+.seek-thumb { box-shadow: 0 0 0 4px var(--accent-soft); }
+.player-dock {
+  background: color-mix(in srgb, var(--dock-bg) 91%, var(--accent-soft));
+  box-shadow: 0 9px 30px rgba(0, 0, 0, .22), 0 0 22px color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.player-ambient {
+  display: block;
+  opacity: .095;
+  filter: blur(54px) saturate(110%);
+  transition: opacity 700ms ease;
+}
+.player-dock:hover .player-ambient { opacity: .14; }
+.play-btn.playing { animation: softBreath 4.8s ease-in-out infinite; }
+.fs-overlay {
+  background:
+    radial-gradient(ellipse 65% 55% at 50% 38%, var(--accent-soft), transparent 78%),
+    var(--fs-bg);
+}
+.fs-glow { display: block; opacity: .07; filter: blur(120px) saturate(95%) brightness(.48); }
+.fs-art { transition: transform 1.2s var(--ease-calm), box-shadow 1s ease; }
+.fs-art.playing { animation: asmrBreathe 9s ease-in-out 300ms infinite, softBreath 9s ease-in-out infinite; box-shadow: 0 22px 64px rgba(0, 0, 0, .24), 0 0 38px var(--accent-soft); }
+.fs-play.playing { box-shadow: 0 0 0 8px var(--accent-soft); }
+.lyric-line.active { text-shadow: 0 0 24px var(--accent-soft); }
+.collection-hero { isolation: isolate; }
+.collection-ambient-glow { display: block; opacity: .075; filter: blur(100px) saturate(90%); }
+.home-shelf-heading h2, .sec-head h2 { letter-spacing: -.025em; }
+.mobile-bottom-nav { transition: background-color 350ms ease; }
+
+@keyframes softBreath {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 9%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .music-card, .card-cover, .card-play-fab, .resume-play-fab, .top-result-fab,
+  .player-dock, .player-ambient, .fs-art, .mobile-bottom-nav {
+    transition: none !important;
+    animation: none !important;
+  }
+  .music-card:hover, .music-card:focus-within, .music-card:hover .card-cover { transform: none; }
+}

@@ -872,7 +872,11 @@ export default function App() {
             {isDiscover && !isLoading && (
               <section className="home-welcome" aria-label="Welcome back">
                 <div className="home-welcome-head">
-                  <h1>Discover</h1>
+                  <div className="home-heading-copy">
+                    <span className="home-eyebrow">YOUR LISTENING SPACE</span>
+                    <h1>Discover</h1>
+                    <p>Music for wherever the day takes you.</p>
+                  </div>
                   <button
                     type="button"
                     className="home-refresh-btn"
@@ -884,6 +888,43 @@ export default function App() {
                     <RefreshCw size={15} className={isRefreshingHome ? 'spin' : ''} />
                   </button>
                 </div>
+
+                {spotlight && (
+                  <section className="discover-spotlight" aria-label="Featured music">
+                    <img
+                      className="spotlight-backdrop"
+                      src={(Array.isArray(spotlight.image) && spotlight.image.at(-1)?.url) || spotlight.image || FALLBACK_COVER}
+                      alt=""
+                      aria-hidden="true"
+                      onError={handleImageError}
+                    />
+                    <div className="spotlight-cover-wrap">
+                      <img
+                        className="spotlight-cover"
+                        src={(Array.isArray(spotlight.image) && spotlight.image.at(-1)?.url) || spotlight.image || FALLBACK_COVER}
+                        alt=""
+                        onError={handleImageError}
+                      />
+                    </div>
+                    <div className="spotlight-copy">
+                      <span className="spotlight-kicker">A GOOD PLACE TO START</span>
+                      <h2>{decodeHtmlEntities(spotlight.name || spotlight.title || 'A new discovery')}</h2>
+                      <p>{decodeHtmlEntities(spotlight.subtitle || spotlight.artist || spotlight.language || 'A handpicked listen for right now')}</p>
+                      <button
+                        type="button"
+                        className="spotlight-play"
+                        onClick={() => {
+                          const type = spotlight.cardType || 'playlists'
+                          if (type === 'songs') handleHomeCard(spotlight.id, type, spotlight)
+                          else playCollectionQuick(spotlight.id, type)
+                        }}
+                      >
+                        <Play size={15} fill="currentColor" />
+                        <span>Listen now</span>
+                      </button>
+                    </div>
+                  </section>
+                )}
 
                 {quickResumeItems.length > 0 && (
                   <section className="quick-access" aria-labelledby="quick-access-title">

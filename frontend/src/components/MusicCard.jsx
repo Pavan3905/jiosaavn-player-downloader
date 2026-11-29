@@ -41,24 +41,18 @@ export const MusicCard = memo(function MusicCard({
     if (!isSong) prefetchCollection(item.id, effectiveType)
   }
 
+  const openItem = () => onClick(item.id, effectiveType, item)
+
   return (
-    <div
+    <article
       className={`music-card ${isArtist ? 'artist-card' : ''} ${isCurrent ? 'is-current' : ''}`}
-      role="button"
-      tabIndex={0}
-      aria-label={`${title}${meta ? `, ${meta}` : ''}`}
       onMouseEnter={handlePrefetch}
       onFocus={handlePrefetch}
-      onClick={() => onClick(item.id, effectiveType, item)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          onClick(item.id, effectiveType, item)
-        }
-      }}
     >
       <div className={`card-cover-wrap ${isArtist ? 'artist-avatar' : ''}`}>
-        <img className="card-cover" src={img} alt={`${title} cover`} loading="lazy" decoding="async" onError={handleImageError} />
+        <button type="button" className="card-cover-button" onClick={openItem} aria-label={`Open ${title}${meta ? `, ${meta}` : ''}`}>
+          <img className="card-cover" src={img} alt="" loading="lazy" decoding="async" onError={handleImageError} />
+        </button>
         {canQuickPlay && (
           <div className="card-hover-actions">
             {isSong && onQuickDownload ? (
@@ -82,8 +76,9 @@ export const MusicCard = memo(function MusicCard({
               className="card-play-fab"
               onClick={(e) => {
                 e.stopPropagation()
-                if (!isSong && onQuickPlay) onQuickPlay(item.id, effectiveType)
-                else onClick(item.id, effectiveType, item)
+                if (isCurrent && isPlaying && isSong) onClick(item.id, effectiveType, item)
+                else if (!isSong && onQuickPlay) onQuickPlay(item.id, effectiveType)
+                else openItem()
               }}
               title={isCurrent && isPlaying ? 'Pause' : `Play ${title}`}
               aria-label={isCurrent && isPlaying ? `Pause ${title}` : `Play ${title}`}
@@ -93,8 +88,8 @@ export const MusicCard = memo(function MusicCard({
           </div>
         )}
       </div>
-      <div className="card-title" title={title}>{title}</div>
+      <button type="button" className="card-title card-title-button" onClick={openItem} title={title}>{title}</button>
       <div className="card-desc" title={meta}>{meta}</div>
-    </div>
+    </article>
   )
 })
