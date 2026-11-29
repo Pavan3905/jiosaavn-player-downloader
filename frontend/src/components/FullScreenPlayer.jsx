@@ -244,18 +244,6 @@ export function FullScreenPlayer({
                 <MoreHorizontal size={20} />
               </summary>
               <div className="fs-mobile-actions-panel" role="group" aria-label="More track actions">
-                {onAddToPlaylist && (
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.currentTarget.closest('details').open = false
-                      onAddToPlaylist(currentTrack)
-                    }}
-                  >
-                    <FolderPlus size={17} />
-                    <span>Add to playlist</span>
-                  </button>
-                )}
                 {onToggleQueue && (
                   <button
                     type="button"
@@ -399,6 +387,30 @@ export function FullScreenPlayer({
         </div>
 
         <div className="fs-footer">
+          <div className="fs-mobile-footer-actions">
+            {onToggleLike && (
+              <button
+                type="button"
+                className={`fs-btn heart-btn ${isLiked ? 'is-liked' : ''}`}
+                onClick={() => onToggleLike(currentTrack)}
+                aria-label={isLiked ? 'Unlike song' : 'Like song'}
+                title={isLiked ? 'Unlike song' : 'Like song'}
+              >
+                <Heart size={18} fill={isLiked ? 'currentColor' : 'none'} />
+              </button>
+            )}
+            {onAddToPlaylist && (
+              <button
+                type="button"
+                className="fs-btn"
+                onClick={() => onAddToPlaylist(currentTrack)}
+                aria-label="Add to playlist"
+                title="Add to playlist"
+              >
+                <FolderPlus size={18} />
+              </button>
+            )}
+          </div>
           <SeekBar currentTime={currentTime} duration={duration} isPlaying={isPlaying} onSeek={onSeek} />
 
           <div className="fs-transport">
@@ -418,7 +430,6 @@ export function FullScreenPlayer({
               {repeat === 'one' ? <Repeat1 size={18} /> : <Repeat size={18} />}
             </button>
           </div>
-
         </div>
       </div>
     </div>

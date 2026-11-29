@@ -1597,6 +1597,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 [data-theme="light"] .fs-art.playing { box-shadow: 0 28px 68px rgba(45, 40, 30, .24), 0 0 54px rgba(133, 115, 83, .12); }
 
 .fs-footer { width: 100%; min-width: 0; max-width: 540px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.fs-mobile-footer-actions { display: none; }
 .pull-indicator {
   display: flex;
   align-items: center;
@@ -2569,7 +2570,15 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   }
   .fs-stage-artist { font-size: 13px; color: var(--text-2); line-height: 1.35; }
   .fs-stage-meta .fs-album-sublink { margin-top: 0; }
-  .fs-footer { margin-top: auto; margin-bottom: 0; gap: 14px; }
+  .fs-footer { margin-top: 0; margin-bottom: auto; gap: 14px; }
+  .fs-mobile-footer-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+  }
+  .fs-mobile-footer-actions .fs-btn { width: 44px; height: 44px; }
+  .fs-head-left .heart-btn { display: none; }
   .fs-transport {
     width: 100%;
     max-width: 320px;
@@ -2613,6 +2622,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
     order: 3;
     flex: 0 0 auto;
     margin-top: 0;
+    margin-bottom: 0;
   }
 }
 
