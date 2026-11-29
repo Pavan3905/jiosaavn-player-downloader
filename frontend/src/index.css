@@ -26,10 +26,10 @@
   --text-3: #85857e;
 
   /* Brand Accent & Semantic */
-  --accent: #d2c4a6;
-  --accent-ink: #211f1a;
-  --accent-soft: rgba(210, 196, 166, .1);
-  --accent-text: #ddd0b6;
+  --accent: #55d6c2;
+  --accent-ink: #082923;
+  --accent-soft: rgba(85, 214, 194, .12);
+  --accent-text: #75e2d1;
   --danger: #d9857d;
 
   /* Translucent Glass & Full-Screen Surfaces */
@@ -52,7 +52,7 @@
   --shadow-md: 0 4px 12px rgba(0, 0, 0, .12), 0 2px 4px rgba(0, 0, 0, .08);
   --shadow-lg: 0 12px 32px rgba(0, 0, 0, .16), 0 4px 8px rgba(0, 0, 0, .08);
   --shadow-xl: 0 24px 56px rgba(0, 0, 0, .22), 0 8px 16px rgba(0, 0, 0, .1);
-  --shadow-glow: 0 0 0 1px rgba(210, 196, 166, .08), 0 0 20px rgba(210, 196, 166, .06);
+  --shadow-glow: 0 0 0 1px rgba(85, 214, 194, .08), 0 0 20px rgba(85, 214, 194, .06);
   --shadow-inner: inset 0 1px 0 rgba(255, 255, 255, .04), inset 0 -1px 0 rgba(0, 0, 0, .05);
   --shadow-raised: 0 18px 48px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .035);
   --shadow-floating: 0 28px 80px rgba(0, 0, 0, .38), inset 0 1px 0 rgba(255, 255, 255, .045);
@@ -93,10 +93,10 @@
   --text-2: #66645d;
   --text-3: #88867f;
 
-  --accent: #857353;
-  --accent-ink: #fbfaf6;
-  --accent-soft: rgba(133, 115, 83, .11);
-  --accent-text: #736246;
+  --accent: #087f70;
+  --accent-ink: #f5fffd;
+  --accent-soft: rgba(8, 127, 112, .1);
+  --accent-text: #087f70;
   --danger: #b9544c;
 
   --glass: rgba(248, 247, 242, .9);
@@ -116,7 +116,7 @@
   --shadow-md: 0 4px 12px rgba(45, 40, 30, .09), 0 2px 4px rgba(45, 40, 30, .05);
   --shadow-lg: 0 12px 30px rgba(45, 40, 30, .13), 0 4px 8px rgba(45, 40, 30, .06);
   --shadow-xl: 0 24px 52px rgba(45, 40, 30, .18), 0 8px 16px rgba(45, 40, 30, .08);
-  --shadow-glow: 0 0 0 1px rgba(133, 115, 83, .12), 0 0 20px rgba(133, 115, 83, .08);
+  --shadow-glow: 0 0 0 1px rgba(8, 127, 112, .12), 0 0 20px rgba(8, 127, 112, .08);
   --shadow-inner: inset 0 1px 0 rgba(255, 255, 255, .75), inset 0 -1px 0 rgba(45, 40, 30, .05);
   --shadow-raised: 0 18px 44px rgba(45, 40, 30, .12), inset 0 1px 0 rgba(255, 255, 255, .8);
   --shadow-floating: 0 28px 68px rgba(45, 40, 30, .18), inset 0 1px 0 rgba(255, 255, 255, .88);
@@ -2378,6 +2378,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 }
 
 @media (max-width: 960px) {
+  .web-main-pane { padding-bottom: calc(70px + env(safe-area-inset-bottom, 0px)); }
   .web-shell, .web-shell.sidebar-collapsed { grid-template-columns: 1fr; }
 
   .web-sidebar {
@@ -2728,6 +2729,107 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes fadeInUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes waveDrift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-24px, 0, 0); } }
+
+/* 21. Product polish and compact navigation */
+.web-sidebar {
+  background: var(--bg-soft);
+  box-shadow: none;
+}
+.topbar {
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter: blur(18px) saturate(125%);
+}
+.container { max-width: 1440px; }
+.home-welcome-head h1 { font-weight: 700; letter-spacing: -.045em; }
+.quick-access-title, .sec-head h2, .top-result-sec h2, .results-head h2 { color: var(--text); }
+.music-card {
+  border: 1px solid transparent;
+  transition: background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
+}
+.music-card:hover, .music-card:focus-within {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  transform: translateY(-2px);
+}
+.card-cover-wrap { overflow: hidden; }
+.track-main {
+  width: 100%;
+  color: inherit;
+  text-align: left;
+  border-radius: 8px;
+}
+.track-main:hover .track-title { color: var(--accent-text); }
+.track-album {
+  padding: 0;
+  text-align: left;
+  background: none;
+  opacity: 1 !important;
+}
+.track-album:disabled { cursor: default; }
+.mobile-bottom-nav { display: none; }
+
+@media (max-width: 960px) {
+  .mobile-bottom-nav {
+    position: fixed;
+    z-index: 54;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    min-height: calc(62px + env(safe-area-inset-bottom, 0px));
+    padding: 7px 12px calc(7px + env(safe-area-inset-bottom, 0px));
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: center;
+    background: color-mix(in srgb, var(--bg-soft) 94%, transparent);
+    border-top: 1px solid var(--border);
+    backdrop-filter: blur(18px) saturate(140%);
+  }
+  .mobile-nav-item {
+    min-width: 0;
+    min-height: 46px;
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 3px;
+    color: var(--text-3);
+    font-size: 10px;
+    font-weight: 600;
+  }
+  .mobile-nav-item.active { color: var(--accent-text); }
+  .web-shell.has-player .mobile-bottom-nav { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+  .web-shell.has-player .web-main-pane { padding-bottom: calc(134px + 2 * env(safe-area-inset-bottom, 0px)); }
+  .player-dock { z-index: 56; }
+  .track-row:focus-within { background: var(--surface-2); }
+}
+
+@media (max-width: 640px) {
+  .container { padding-inline: 16px; }
+  .home-welcome { margin-bottom: 18px; }
+  .quick-resume-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .resume-tile { height: 60px; padding: 6px 9px; }
+  .resume-thumb { width: 46px; height: 46px; }
+  .resume-meta strong { font-size: 11px; }
+  .resume-meta span { font-size: 10px; }
+  .home-shelf-rail > .music-card { flex-basis: 152px; width: 152px; }
+  .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .search-controls-row { gap: 8px; }
+  .search-cat-bar { gap: 4px; }
+  .cat-tab { min-height: 38px; }
+  .track-main { gap: 10px; }
+  .track-row, .track-row.no-album { min-height: 64px; }
+  .collection-hero { margin-bottom: 14px; }
+  .player-dock { border-top: 1px solid var(--border-strong); background: var(--dock-bg); }
+}
+
+@media (max-width: 390px) {
+  .quick-resume-grid { grid-template-columns: 1fr; }
+  .resume-tile { height: 58px; }
+  .topbar-inner { padding-inline: 10px; }
+  .topbar-actions { gap: 3px; }
+  .theme-btn, .profile-pill { min-width: 36px; }
+}
 @keyframes marqueePingPong {
   0%, 16% { transform: translate3d(0, 0, 0); }
   45%, 65% { transform: translate3d(var(--marquee-dx, 0px), 0, 0); }

@@ -48,7 +48,7 @@ export const TrackRow = memo(function TrackRow({
         </button>
       </div>
 
-      <div className="track-main" onClick={() => onPlay(track, index)}>
+      <button type="button" className="track-main" onClick={() => onPlay(track, index)} aria-label={`Play ${track.name} by ${track.artist}`}>
         <img
           className="track-thumb"
           src={track.image || FALLBACK_COVER}
@@ -67,16 +67,18 @@ export const TrackRow = memo(function TrackRow({
             <span className="mobile-dur-tag"> · {formatDuration(track.duration)}</span>
           </div>
         </div>
-      </div>
+      </button>
 
       {!hideAlbum && (
-        <div
+        <button
+          type="button"
           className={`track-album ${albumClickable ? 'clickable' : ''}`}
           title={albumClickable ? `View ${track.album?.name || 'Album'}` : ''}
           onClick={() => albumClickable && onAlbumClick(track.album.id)}
+          disabled={!albumClickable}
         >
           {track.album?.name || 'Single'}
-        </div>
+        </button>
       )}
 
       <div className="track-duration">{formatDuration(track.duration)}</div>

@@ -162,6 +162,18 @@ export function Sidebar({
           </div>
         </div>
       </aside>
+
+      <nav className="mobile-bottom-nav" aria-label="Quick navigation">
+        <button type="button" className={`mobile-nav-item ${activeView === 'home' ? 'active' : ''}`} onClick={() => handleAction(onGoHome)}>
+          <Home size={19} /><span>Home</span>
+        </button>
+        <button type="button" className={`mobile-nav-item ${activeView === 'search' ? 'active' : ''}`} onClick={() => handleAction(onFocusSearch)}>
+          <Search size={19} /><span>Search</span>
+        </button>
+        <button type="button" className={`mobile-nav-item ${activeView === 'liked' ? 'active' : ''}`} onClick={() => handleAction(onOpenLiked)}>
+          <Heart size={19} /><span>Liked</span>
+        </button>
+      </nav>
     </>
   )
 }
