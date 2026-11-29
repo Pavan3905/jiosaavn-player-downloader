@@ -36,19 +36,30 @@ export function LandingPage({ theme, onToggleTheme, onOpenAuth }) {
       </header>
 
       <main className="landing-main">
-        <section className="landing-hero">
-          <h1 className="landing-title">Discover music</h1>
-          <p className="landing-subtitle">
-            Search and play tracks, follow lyrics, and save your library.
-          </p>
-          <div className="landing-cta-row">
-            <button
-              type="button"
-              className="landing-cta-primary"
-              onClick={() => onOpenAuth('signup')}
-            >
-              Create account
-            </button>
+        <section className="landing-hero" aria-labelledby="landing-title">
+          <div className="landing-copy">
+            <h1 className="landing-title" id="landing-title">Discover music</h1>
+            <p className="landing-subtitle">
+              Search and play tracks, follow lyrics, and save your library.
+            </p>
+            <div className="landing-cta-row">
+              <button
+                type="button"
+                className="landing-cta-primary"
+                onClick={() => onOpenAuth('signup')}
+              >
+                Create account
+              </button>
+            </div>
+
+            <section className="landing-features" aria-label="Features">
+              {FEATURES.map(({ icon: Icon, title }) => (
+                <div key={title} className="landing-feature-card">
+                  <Icon size={16} aria-hidden="true" />
+                  <h2>{title}</h2>
+                </div>
+              ))}
+            </section>
           </div>
 
           <div className="landing-preview" aria-hidden="true">
@@ -59,15 +70,6 @@ export function LandingPage({ theme, onToggleTheme, onOpenAuth }) {
               <span className="record-sleeve-mark" />
             </div>
           </div>
-        </section>
-
-        <section className="landing-features" aria-label="Features">
-          {FEATURES.map(({ icon: Icon, title }) => (
-            <div key={title} className="landing-feature-card">
-              <Icon size={16} aria-hidden="true" />
-              <h2>{title}</h2>
-            </div>
-          ))}
         </section>
       </main>
     </div>

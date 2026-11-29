@@ -1,5 +1,5 @@
 import React, { memo } from 'react'
-import { Play, Pause, Download, Loader2, ListPlus, ListStart, Check, Heart, FolderPlus, X } from 'lucide-react'
+import { Play, Pause, Download, Loader2, ListPlus, ListStart, Check, Heart, FolderPlus, X, MoreHorizontal } from 'lucide-react'
 import { formatDuration, FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
 
 export const TrackRow = memo(function TrackRow({
@@ -165,6 +165,66 @@ export const TrackRow = memo(function TrackRow({
         >
           {isDownloading ? <Loader2 size={15} className="spin" /> : isDownloaded ? <Check size={15} /> : <Download size={15} />}
         </button>
+        {onToggleLike && (
+          <button
+            type="button"
+            className={`row-action-btn heart-btn track-mobile-like ${isLiked ? 'is-liked' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              onToggleLike(track)
+            }}
+            aria-label={isLiked ? `Unlike ${track.name}` : `Like ${track.name}`}
+            title={isLiked ? 'Unlike' : 'Like'}
+          >
+            <Heart size={17} fill={isLiked ? 'currentColor' : 'none'} />
+          </button>
+        )}
+        <details className="track-mobile-menu">
+          <summary className="row-action-btn" aria-label={`More actions for ${track.name}`} title="More actions">
+            <MoreHorizontal size={18} />
+          </summary>
+          <div className="track-mobile-menu-panel" role="group" aria-label={`Actions for ${track.name}`}>
+            {onPlayNextInQueue && (
+              <button type="button" onClick={(e) => {
+                e.currentTarget.closest('details').open = false
+                onPlayNextInQueue(track)
+              }}>
+                <ListStart size={17} /><span>Play next</span>
+              </button>
+            )}
+            {onAddToQueue && (
+              <button type="button" onClick={(e) => {
+                e.currentTarget.closest('details').open = false
+                onAddToQueue(track)
+              }}>
+                <ListPlus size={17} /><span>Add to queue</span>
+              </button>
+            )}
+            {onAddToPlaylist && (
+              <button type="button" onClick={(e) => {
+                e.currentTarget.closest('details').open = false
+                onAddToPlaylist(track)
+              }}>
+                <FolderPlus size={17} /><span>Add to playlist</span>
+              </button>
+            )}
+            {onRemoveFromPlaylist && (
+              <button type="button" onClick={(e) => {
+                e.currentTarget.closest('details').open = false
+                onRemoveFromPlaylist(track)
+              }}>
+                <X size={17} /><span>Remove from playlist</span>
+              </button>
+            )}
+            <button type="button" disabled={isDownloading} onClick={(e) => {
+              e.currentTarget.closest('details').open = false
+              onDownload(track)
+            }}>
+              {isDownloading ? <Loader2 size={17} className="spin" /> : isDownloaded ? <Check size={17} /> : <Download size={17} />}
+              <span>{isDownloading ? 'Downloading…' : isDownloaded ? 'Saved in session' : 'Download'}</span>
+            </button>
+          </div>
+        </details>
       </div>
     </div>
   )

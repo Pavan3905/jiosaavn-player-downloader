@@ -886,68 +886,66 @@ export default function App() {
                 </div>
 
                 {quickResumeItems.length > 0 && (
-                  <div className="quick-resume-grid">
-                    {quickResumeItems.map((entry) => (
-                      <div
-                        key={entry.key}
-                        className="resume-tile"
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => {
+                  <section className="quick-access" aria-labelledby="quick-access-title">
+                    <h2 className="quick-access-title" id="quick-access-title">Quick access</h2>
+                    <div className="quick-resume-grid">
+                      {quickResumeItems.map((entry) => {
+                        const openEntry = () => {
                           if (entry.kind === 'liked') openCollection('liked', 'liked')
                           else if (entry.kind === 'custom') openCollection(entry.id, 'custom')
                           else handleHomeCard(entry.id, entry.kind, entry.item)
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault()
-                            if (entry.kind === 'liked') openCollection('liked', 'liked')
-                            else if (entry.kind === 'custom') openCollection(entry.id, 'custom')
-                            else handleHomeCard(entry.id, entry.kind, entry.item)
-                          }
-                        }}
-                      >
-                        <div className={`resume-thumb ${entry.kind === 'liked' ? 'is-liked' : ''}`}>
-                          {entry.kind === 'liked' && !entry.image ? (
-                            <Heart size={20} fill="currentColor" />
-                          ) : entry.image ? (
-                            <img src={entry.image} alt="" onError={handleImageError} />
-                          ) : (
-                            <ListMusic size={20} />
-                          )}
-                        </div>
-                        <div className="resume-meta">
-                          <strong>{entry.name}</strong>
-                          <span>{entry.sub}</span>
-                        </div>
-                        {entry.kind !== 'artists' && (
-                          <button
-                            type="button"
-                            className="resume-play-fab"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              if (entry.kind === 'liked') {
-                                if (library.likes.length) player.playQueue(library.likes, 0)
-                                else openCollection('liked', 'liked')
-                              } else if (entry.kind === 'custom') {
-                                library.fetchCustomPlaylist(entry.id).then((d) => {
-                                  if (d.songs.length) player.playQueue(d.songs, 0)
-                                  else openCollection(entry.id, 'custom')
-                                }).catch(() => openCollection(entry.id, 'custom'))
-                              } else if (entry.kind === 'songs') {
-                                handleHomeCard(entry.id, 'songs', entry.item)
-                              } else {
-                                playCollectionQuick(entry.id, entry.kind)
-                              }
-                            }}
-                            aria-label={`Play ${entry.name}`}
-                          >
-                            <Play size={15} fill="currentColor" />
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
+                        }
+                        return (
+                          <div key={entry.key} className="resume-tile">
+                            <button
+                              type="button"
+                              className="resume-open"
+                              onClick={openEntry}
+                              aria-label={`Open ${entry.name}`}
+                            >
+                              <span className={`resume-thumb ${entry.kind === 'liked' ? 'is-liked' : ''}`}>
+                                {entry.kind === 'liked' && !entry.image ? (
+                                  <Heart size={20} fill="currentColor" />
+                                ) : entry.image ? (
+                                  <img src={entry.image} alt="" onError={handleImageError} />
+                                ) : (
+                                  <ListMusic size={20} />
+                                )}
+                              </span>
+                              <span className="resume-meta">
+                                <strong>{entry.name}</strong>
+                                <span>{entry.sub}</span>
+                              </span>
+                            </button>
+                            {entry.kind !== 'artists' && (
+                              <button
+                                type="button"
+                                className="resume-play-fab"
+                                onClick={() => {
+                                  if (entry.kind === 'liked') {
+                                    if (library.likes.length) player.playQueue(library.likes, 0)
+                                    else openCollection('liked', 'liked')
+                                  } else if (entry.kind === 'custom') {
+                                    library.fetchCustomPlaylist(entry.id).then((d) => {
+                                      if (d.songs.length) player.playQueue(d.songs, 0)
+                                      else openCollection(entry.id, 'custom')
+                                    }).catch(() => openCollection(entry.id, 'custom'))
+                                  } else if (entry.kind === 'songs') {
+                                    handleHomeCard(entry.id, 'songs', entry.item)
+                                  } else {
+                                    playCollectionQuick(entry.id, entry.kind)
+                                  }
+                                }}
+                                aria-label={`Play ${entry.name}`}
+                              >
+                                <Play size={15} fill="currentColor" />
+                              </button>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </section>
                 )}
               </section>
             )}
