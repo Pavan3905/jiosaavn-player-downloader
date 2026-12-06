@@ -17,10 +17,77 @@ const pluralizeType = (type) => {
     return 'songs';
 };
 
+export const sanitizeHomeText = (value) => {
+    if (!value) return '';
+    return String(value)
+        .replace(/&quot;/gi, '"')
+        .replace(/&#039;|&#39;/gi, "'")
+        .replace(/&amp;/gi, '&')
+        .replace(/&lt;/gi, '<')
+        .replace(/&gt;/gi, '>')
+        .replace(/''/g, '"')
+        .replace(/(\bFrom\s+|[(["])"\s+/gi, '$1"')
+        .replace(/^"\s+/, '"')
+        .replace(/\s+"([)\],]|$)/g, '"$1')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+};
+
+const normalizeTitleForDedupe = (rawTitle) => sanitizeHomeText(rawTitle)
+    .toLowerCase()
+    .replace(/\((?:from|feat\.?|ft\.?|with)\b[^)]*\)/gi, ' ')
+    .replace(/\s*-\s*single\b/gi, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+
+const extractLeadArtistKey = (item) => {
+    if (!item || item.cardType === 'playlists' || item.type === 'playlist') return '';
+    const primary = item.artists?.primary;
+    const rawArtist = Array.isArray(primary) && primary.length
+        ? primary[0]?.name
+        : (item.subtitle || item.artist || '');
+    return sanitizeHomeText(rawArtist).split(',')[0].toLowerCase().replace(/\s{2,}/g, ' ').trim();
+};
+
+export const getFeedItemDedupeKey = (item) => {
+    if (!item) return '';
+    const kind = item.cardType || pluralizeType(item.type);
+    const titleKey = normalizeTitleForDedupe(item.name || item.title || '');
+    if (!titleKey) return '';
+    const artistKey = extractLeadArtistKey(item);
+    return `${kind}::${titleKey}::${artistKey}`;
+};
+
+export const dedupeFeedItems = (items = []) => {
+    const seenIds = new Set();
+    const seenKeys = new Set();
+    const out = [];
+    for (const item of items) {
+        if (!item?.id || seenIds.has(item.id)) continue;
+        const key = getFeedItemDedupeKey(item);
+        if (key && seenKeys.has(key)) continue;
+        seenIds.add(item.id);
+        if (key) seenKeys.add(key);
+        out.push(item);
+    }
+    return out;
+};
+
+const sanitizeItemTextFields = (item) => {
+    if (!item) return item;
+    return {
+        ...item,
+        name: sanitizeHomeText(item.name || item.title || ''),
+        ...(item.title ? { title: sanitizeHomeText(item.title) } : {}),
+        ...(item.subtitle ? { subtitle: sanitizeHomeText(item.subtitle) } : {}),
+        ...(item.album?.name ? { album: { ...item.album, name: sanitizeHomeText(item.album.name) } } : {})
+    };
+};
+
 const normalizeBrowseItem = (raw) => {
     if (!raw || !raw.id) return null;
     if (raw.type === 'song') {
-        return { ...createSongPayload(raw), cardType: 'songs' };
+        return sanitizeItemTextFields({ ...createSongPayload(raw), cardType: 'songs' });
     }
 
     const cardType = pluralizeType(raw.type);
@@ -29,13 +96,14 @@ const normalizeBrowseItem = (raw) => {
         ? primaryArtists.map((a) => a.name).filter(Boolean).join(', ')
         : raw.subtitle || raw.more_info?.firstname || '';
 
+    const cleanName = sanitizeHomeText(raw.title || raw.name || 'Untitled') || 'Untitled';
     return {
         id: raw.id,
-        name: raw.title || raw.name || 'Untitled',
-        title: raw.title || raw.name || 'Untitled',
+        name: cleanName,
+        title: cleanName,
         type: raw.type || 'playlist',
         cardType,
-        subtitle: artistText,
+        subtitle: sanitizeHomeText(artistText),
         year: raw.year || raw.more_info?.release_date?.slice(0, 4) || null,
         songCount: raw.more_info?.song_count ? Number(raw.more_info.song_count) : null,
         lastUpdated: raw.more_info?.last_updated ? Number(raw.more_info.last_updated) : 0,
@@ -44,17 +112,20 @@ const normalizeBrowseItem = (raw) => {
     };
 };
 
-const normalizeSearchPlaylist = (raw) => ({
-    id: raw.id,
-    name: raw.title || raw.name || 'Playlist',
-    title: raw.title || raw.name || 'Playlist',
-    type: 'playlist',
-    cardType: 'playlists',
-    subtitle: raw.more_info?.song_count ? `${raw.more_info.song_count} tracks` : (raw.subtitle || 'Playlist'),
-    songCount: raw.more_info?.song_count ? Number(raw.more_info.song_count) : null,
-    image: createImageLinks(raw.image),
-    url: raw.perma_url || ''
-});
+const normalizeSearchPlaylist = (raw) => {
+    const cleanName = sanitizeHomeText(raw.title || raw.name || 'Playlist') || 'Playlist';
+    return {
+        id: raw.id,
+        name: cleanName,
+        title: cleanName,
+        type: 'playlist',
+        cardType: 'playlists',
+        subtitle: raw.more_info?.song_count ? `${raw.more_info.song_count} tracks` : sanitizeHomeText(raw.subtitle || 'Playlist'),
+        songCount: raw.more_info?.song_count ? Number(raw.more_info.song_count) : null,
+        image: createImageLinks(raw.image),
+        url: raw.perma_url || ''
+    };
+};
 
 const buildLanguageShelf = async (language, releaseYear, bypassCache) => {
     const query = `new ${language.toLowerCase()} songs ${releaseYear}`;
@@ -75,10 +146,11 @@ const buildLanguageShelf = async (language, releaseYear, bypassCache) => {
         ? currentYearItems
         : pool.filter((song) => Number.parseInt(song.year, 10) >= releaseYear - 1);
 
-    const items = (recentItems.length >= 4 ? recentItems : pool)
+    const ordered = (recentItems.length >= 4 ? recentItems : pool)
         .sort((a, b) => (Date.parse(b.releaseDate) || 0) - (Date.parse(a.releaseDate) || 0))
-        .slice(0, 12)
-        .map((song) => ({ ...song, cardType: 'songs' }));
+        .map((song) => sanitizeItemTextFields({ ...song, cardType: 'songs' }));
+
+    const items = dedupeFeedItems(ordered).slice(0, 12);
 
     return {
         key: `songs-${language.toLowerCase()}`,
@@ -114,13 +186,7 @@ const buildHomePayload = async (bypassCache = false) => {
         .filter(Boolean)
         .sort((a, b) => (b.lastUpdated || 0) - (a.lastUpdated || 0));
 
-    const seenPl = new Set();
-    const mergedPlaylists = [];
-    for (const pl of [...freshSearchPlaylists, ...editorialPlaylists]) {
-        if (!pl?.id || seenPl.has(pl.id)) continue;
-        seenPl.add(pl.id);
-        mergedPlaylists.push(pl);
-    }
+    const mergedPlaylists = dedupeFeedItems([...freshSearchPlaylists, ...editorialPlaylists]);
 
     if (mergedPlaylists.length) {
         shelves.push({
@@ -133,10 +199,9 @@ const buildHomePayload = async (bypassCache = false) => {
     }
 
     if (modules) {
-        const newReleases = (modules.new_albums || [])
-            .map(normalizeBrowseItem)
-            .filter(Boolean)
-            .slice(0, 15);
+        const newReleases = dedupeFeedItems(
+            (modules.new_albums || []).map(normalizeBrowseItem).filter(Boolean)
+        ).slice(0, 15);
         if (newReleases.length) {
             shelves.push({
                 key: 'new-releases',
@@ -147,24 +212,37 @@ const buildHomePayload = async (bypassCache = false) => {
             });
         }
 
-        const trendingItems = (modules.new_trending || [])
-            .map(normalizeBrowseItem)
-            .filter(Boolean)
-            .slice(0, 15);
+        const newReleaseIds = new Set(newReleases.map((item) => item.id));
+        const newReleaseKeys = new Set(newReleases.map(getFeedItemDedupeKey).filter(Boolean));
+        const allTrending = dedupeFeedItems(
+            (modules.new_trending || []).map(normalizeBrowseItem).filter(Boolean)
+        );
+        const uniqueTrending = allTrending.filter(
+            (item) => !newReleaseIds.has(item.id) && !newReleaseKeys.has(getFeedItemDedupeKey(item))
+        );
+        const leadNewKey = getFeedItemDedupeKey(newReleases[0]);
+        const trendingItems = dedupeFeedItems(
+            uniqueTrending.length >= 6
+                ? uniqueTrending
+                : [
+                    ...uniqueTrending,
+                    ...allTrending.filter((item) => item.id !== newReleases[0]?.id && (!leadNewKey || getFeedItemDedupeKey(item) !== leadNewKey))
+                ]
+        ).slice(0, 15);
+
         if (trendingItems.length) {
             shelves.push({
                 key: 'trending-now',
                 id: 'mixed',
                 language: 'Trending',
                 title: 'Trending Now',
-                items: trendingItems
+                items: dedupeFeedItems(trendingItems)
             });
         }
 
-        const chartItems = (modules.charts || [])
-            .map(normalizeBrowseItem)
-            .filter(Boolean)
-            .slice(0, 12);
+        const chartItems = dedupeFeedItems(
+            (modules.charts || []).map(normalizeBrowseItem).filter(Boolean)
+        ).slice(0, 12);
         if (chartItems.length) {
             shelves.push({
                 key: 'top-charts',

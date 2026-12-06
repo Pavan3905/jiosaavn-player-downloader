@@ -20,21 +20,77 @@ export function apiUrl(endpoint) {
 
 let domParser = null
 
+export function sanitizeMetadataText(str) {
+  if (!str) return ''
+  return String(str)
+    .replace(/''/g, '"')
+    .replace(/(\bFrom\s+|[(["])"\s+/gi, '$1"')
+    .replace(/^"\s+/, '"')
+    .replace(/\s+"([)\],]|$)/g, '"$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+}
+
 export function decodeHtmlEntities(str) {
   if (!str) return ''
-  if (!str.includes('&')) return str
-  try {
-    if (!domParser && typeof DOMParser !== 'undefined') {
-      domParser = new DOMParser()
+  let decoded = String(str)
+  if (decoded.includes('&')) {
+    try {
+      if (!domParser && typeof DOMParser !== 'undefined') {
+        domParser = new DOMParser()
+      }
+      if (domParser) {
+        const doc = domParser.parseFromString(decoded, 'text/html')
+        decoded = doc.body.textContent || ''
+      } else {
+        decoded = decoded.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#039;|&#39;/g, "'")
+      }
+    } catch {
+      decoded = decoded.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#039;|&#39;/g, "'")
     }
-    if (domParser) {
-      const doc = domParser.parseFromString(str, 'text/html')
-      return doc.body.textContent || ''
-    }
-  } catch {
-    // fallback if parser fails
   }
-  return str.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#039;|&#39;/g, "'")
+  return sanitizeMetadataText(decoded)
+}
+
+function normalizeDedupeTitle(value) {
+  return decodeHtmlEntities(value)
+    .toLowerCase()
+    .replace(/\((?:from|feat\.?|ft\.?|with)\b[^)]*\)/gi, ' ')
+    .replace(/\s*-\s*single\b/gi, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+}
+
+export function getMediaDedupeKey(item, fallbackType = '') {
+  if (!item) return ''
+  const kind = item.cardType || item._kind || item.type || fallbackType || ''
+  const titleKey = normalizeDedupeTitle(item.name || item.title || '')
+  if (!titleKey) return ''
+  if (kind === 'playlist' || kind === 'playlists' || kind === 'artist' || kind === 'artists') {
+    return `${kind.replace(/s$/, '')}::${titleKey}`
+  }
+  const rawArtist = item.artist
+    || (Array.isArray(item.artists?.primary) && item.artists.primary[0]?.name)
+    || item.primaryArtists
+    || item.subtitle
+    || ''
+  const leadArtist = decodeHtmlEntities(rawArtist).split(',')[0].toLowerCase().trim()
+  return `${kind.replace(/s$/, '')}::${titleKey}::${leadArtist}`
+}
+
+export function dedupeMediaItems(items = [], fallbackType = '') {
+  const seenIds = new Set()
+  const seenKeys = new Set()
+  const result = []
+  for (const item of items) {
+    if (!item?.id || seenIds.has(item.id)) continue
+    const key = getMediaDedupeKey(item, fallbackType)
+    if (key && seenKeys.has(key)) continue
+    seenIds.add(item.id)
+    if (key) seenKeys.add(key)
+    result.push(item)
+  }
+  return result
 }
 
 export function formatDuration(sec) {

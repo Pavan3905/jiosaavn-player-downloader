@@ -7,8 +7,8 @@ Minimal ASMR / Material 3 music player and M4A downloader with synced lyrics, em
 ## Architecture
 
 - **Backend (`/backend`)**: Node.js ES Modules Hono API with OpenAPI docs (`/docs`, `/swagger`), HTTP `206` byte-range streaming proxy (`/api/stream`), download proxy (`/api/download`), cached `/api/home` feed, intelligent `/api/search/overview` ranking, synced lyrics fallback, and Firebase-authenticated MongoDB library endpoints (`/api/me/*`).
-- **Frontend (`/frontend`)**: React + Vite SPA/PWA featuring monochrome light/dark theming, minimalist ASMR landing & responsive auth flow (Firebase Google + Email/Password + password reset), personal Liked Songs & custom playlists, synced lyrics view, worker-based MP4 tagging (`.m4a` + embedded cover art + LRC lyrics), and `MediaSession` controls.
-- **Deployment (`vercel.json`)**: Pre-configured for unified Vercel deployment (`/api/*` -> Node serverless backend, `/*` -> Vite frontend).
+- **Frontend (`/frontend`)**: React + Vite SPA/PWA featuring monochrome light/dark theming, minimalist landing & responsive auth flow (Firebase Google + Email/Password + password reset), personal Liked Songs & custom playlists, local Listening History, synced lyrics, worker-based MP4 tagging (`.m4a` + embedded cover art + LRC lyrics), and `MediaSession` controls.
+- **Deployment (`vercel.json`)**: Configured as a Vercel Services app, routing `/api/*`, `/docs`, and `/swagger` to the backend and other paths to the Vite frontend.
 
 ---
 
@@ -30,6 +30,15 @@ npm run dev:frontend
 ```
 
 Enable **Google** and **Email/Password** in Firebase Authentication -> Sign-in method, and provide `MONGODB_URI`, `MONGODB_DB`, `FIREBASE_PROJECT_ID`, and `VITE_FIREBASE_*` in `.env` (or Vercel project settings).
+
+## Deploying to Vercel
+
+Import the repository root as one Vercel project and select **Services** as its framework. Keep the repository-root `vercel.json`; it defines the frontend and backend services and their public routes. Add these environment variables in Vercel for **Production** (and Preview if you want preview deployments):
+
+- Backend: `MONGODB_URI`, `MONGODB_DB`, `FIREBASE_PROJECT_ID`
+- Frontend: `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`
+
+Enable Google and Email/Password providers in Firebase Authentication, add the deployed site and any preview hostnames to Firebase's authorized domains, and allow Vercel server connections in MongoDB Atlas network access. Redeploy after changing environment variables. Do not put MongoDB credentials in any `VITE_` variable.
 
 ## Deployment safety
 

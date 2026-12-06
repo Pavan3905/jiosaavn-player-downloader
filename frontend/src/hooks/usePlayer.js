@@ -35,15 +35,16 @@ export function usePlayer({ showToast, persistKey = '' }) {
   const [shuffle, setShuffle] = useState(false)
   const [repeat, setRepeat] = useState('none')
   const [volume, setVolume] = useState(0.8)
+  const [playbackRate, setPlaybackRate] = useState(1)
   const [sleepTimerMode, setSleepTimerModeState] = useState(null) // null | 15 | 30 | 'end'
   const [sleepRemainingSec, setSleepRemainingSec] = useState(0)
   const sleepDeadlineRef = useRef(0)
   const fadeRafRef = useRef(0)
 
-  const stateRef = useRef({ queue, currentIndex, currentTrack, repeat, shuffle, volume, sleepTimerMode })
+  const stateRef = useRef({ queue, currentIndex, currentTrack, repeat, shuffle, volume, playbackRate, sleepTimerMode })
   useEffect(() => {
-    stateRef.current = { queue, currentIndex, currentTrack, repeat, shuffle, volume, sleepTimerMode }
-  }, [queue, currentIndex, currentTrack, repeat, shuffle, volume, sleepTimerMode])
+    stateRef.current = { queue, currentIndex, currentTrack, repeat, shuffle, volume, playbackRate, sleepTimerMode }
+  }, [queue, currentIndex, currentTrack, repeat, shuffle, volume, playbackRate, sleepTimerMode])
 
   useEffect(() => {
     const audio = audioRef.current
@@ -103,6 +104,7 @@ export function usePlayer({ showToast, persistKey = '' }) {
     const audio = audioRef.current
     setIsBuffering(true)
     audio.src = url
+    audio.playbackRate = stateRef.current.playbackRate || 1
     audio.onloadedmetadata = resumeTime > 0
       ? () => {
           if (audio.src === url && Number.isFinite(audio.duration) && resumeTime < audio.duration) {
@@ -191,7 +193,7 @@ export function usePlayer({ showToast, persistKey = '' }) {
     return req
   }, [fetchSimilarTracks])
 
-  const playAtIndex = useCallback(async (idx, customQueue = null) => {
+  const playAtIndex = useCallback(async (idx, customQueue = null, resumeTime = 0) => {
     const list = customQueue || stateRef.current.queue
     if (idx < 0 || idx >= list.length) return
     const requestId = ++playRequestIdRef.current
@@ -232,7 +234,7 @@ export function usePlayer({ showToast, persistKey = '' }) {
     }
 
     fallbackRef.current = { urls, index: 0, requestId }
-    const playPromise = startSource(urls[0], 0, requestId)
+    const playPromise = startSource(urls[0], resumeTime > 0 ? resumeTime : 0, requestId)
 
     const upcoming = list[idx + 1]
     if (upcoming && !upcoming.detailsLoaded) {
@@ -250,9 +252,9 @@ export function usePlayer({ showToast, persistKey = '' }) {
     await playPromise
   }, [buildUrls, replenishRadio, showToast, startSource])
 
-  const playQueue = useCallback((tracks, startIndex = 0) => {
+  const playQueue = useCallback((tracks, startIndex = 0, resumeTime = 0) => {
     setQueue(tracks)
-    playAtIndex(startIndex, tracks)
+    playAtIndex(startIndex, tracks, resumeTime)
   }, [playAtIndex])
 
   const togglePlayPause = useCallback(() => {
@@ -341,31 +343,103 @@ export function usePlayer({ showToast, persistKey = '' }) {
     setVolume(clamped)
   }, [])
 
+  const changePlaybackRate = useCallback((rate) => {
+    const valid = Number.isFinite(rate) ? Math.max(0.5, Math.min(2, rate)) : 1
+    audioRef.current.playbackRate = valid
+    stateRef.current.playbackRate = valid
+    setPlaybackRate(valid)
+  }, [])
+
   const toggleShuffle = useCallback(() => {
     setShuffle((prev) => {
+      stateRef.current.shuffle = !prev
       showToast(!prev ? 'Shuffle on' : 'Shuffle off')
       return !prev
     })
   }, [showToast])
 
+  const setShuffleMode = useCallback((enabled) => {
+    const next = Boolean(enabled)
+    stateRef.current.shuffle = next
+    setShuffle(next)
+  }, [])
+
   const toggleRepeat = useCallback(() => {
     setRepeat((prev) => {
       const next = prev === 'none' ? 'all' : prev === 'all' ? 'one' : 'none'
+      stateRef.current.repeat = next
       showToast(next === 'one' ? 'Repeat one' : next === 'all' ? 'Repeat all' : 'Repeat off')
       return next
     })
   }, [showToast])
 
+  const setRepeatMode = useCallback((mode) => {
+    const next = ['none', 'all', 'one'].includes(mode) ? mode : 'none'
+    stateRef.current.repeat = next
+    setRepeat(next)
+  }, [])
+
   const removeFromQueue = useCallback((removeIdx) => {
     setQueue((prev) => {
-      if (removeIdx === stateRef.current.currentIndex) return prev
-      if (removeIdx < stateRef.current.currentIndex) setCurrentIndex((c) => Math.max(0, c - 1))
-      return prev.filter((_, i) => i !== removeIdx)
+      const currIdx = stateRef.current.currentIndex
+      if (removeIdx < 0 || removeIdx >= prev.length || removeIdx === currIdx) return prev
+      const next = prev.filter((_, i) => i !== removeIdx)
+      const nextIdx = removeIdx < currIdx ? Math.max(0, currIdx - 1) : currIdx
+      stateRef.current.queue = next
+      stateRef.current.currentIndex = nextIdx
+      if (nextIdx !== currIdx) setCurrentIndex(nextIdx)
+      return next
     })
   }, [])
 
+  const reorderQueue = useCallback((fromIdx, toIdx) => {
+    setQueue((prev) => {
+      if (
+        !Number.isInteger(fromIdx) ||
+        !Number.isInteger(toIdx) ||
+        fromIdx === toIdx ||
+        fromIdx < 0 ||
+        toIdx < 0 ||
+        fromIdx >= prev.length ||
+        toIdx >= prev.length
+      ) return prev
+
+      const next = [...prev]
+      const [moved] = next.splice(fromIdx, 1)
+      next.splice(toIdx, 0, moved)
+
+      const currIdx = stateRef.current.currentIndex
+      let nextCurrIdx = currIdx
+      if (currIdx === fromIdx) {
+        nextCurrIdx = toIdx
+      } else if (fromIdx < currIdx && toIdx >= currIdx) {
+        nextCurrIdx = currIdx - 1
+      } else if (fromIdx > currIdx && toIdx <= currIdx) {
+        nextCurrIdx = currIdx + 1
+      }
+
+      stateRef.current.queue = next
+      stateRef.current.currentIndex = nextCurrIdx
+      if (nextCurrIdx !== currIdx) setCurrentIndex(nextCurrIdx)
+      return next
+    })
+  }, [])
+
+  const replaceQueue = useCallback((tracks, currentIdx = stateRef.current.currentIndex) => {
+    const next = Array.isArray(tracks) ? tracks : []
+    const boundedIndex = next.length ? Math.max(0, Math.min(next.length - 1, Number(currentIdx) || 0)) : -1
+    stateRef.current.queue = next
+    stateRef.current.currentIndex = boundedIndex
+    setQueue(next)
+    setCurrentIndex(boundedIndex)
+  }, [])
+
   const clearUpcoming = useCallback(() => {
-    setQueue((prev) => (stateRef.current.currentIndex < 0 ? [] : prev.slice(0, stateRef.current.currentIndex + 1)))
+    setQueue((prev) => {
+      const next = stateRef.current.currentIndex < 0 ? [] : prev.slice(0, stateRef.current.currentIndex + 1)
+      stateRef.current.queue = next
+      return next
+    })
     showToast('Cleared upcoming queue')
   }, [showToast])
 
@@ -570,31 +644,49 @@ export function usePlayer({ showToast, persistKey = '' }) {
 
   useEffect(() => {
     if (!('mediaSession' in navigator) || !currentTrack) return
+    if (typeof MediaMetadata === 'undefined') return
     const thumb = currentTrack.image || currentTrack.coverImage
     const cover = currentTrack.coverImage || currentTrack.image
     const artwork = [
       thumb && { src: thumb, sizes: '150x150', type: 'image/jpeg' },
       cover && { src: cover, sizes: '500x500', type: 'image/jpeg' }
     ].filter(Boolean)
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: currentTrack.name || 'Untitled',
-      artist: currentTrack.artist || 'Various Artists',
-      album: currentTrack.album?.name || 'Single',
-      artwork
-    })
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentTrack.name || 'Untitled',
+        artist: currentTrack.artist || 'Various Artists',
+        album: currentTrack.album?.name || 'Single',
+        artwork
+      })
+    } catch {}
   }, [currentTrack])
 
   useEffect(() => {
     if (!('mediaSession' in navigator)) return
-    try {
-      navigator.mediaSession.setActionHandler('play', () => actionsRef.current.togglePlayPause())
-      navigator.mediaSession.setActionHandler('pause', () => actionsRef.current.togglePlayPause())
-      navigator.mediaSession.setActionHandler('previoustrack', () => actionsRef.current.playPrev())
-      navigator.mediaSession.setActionHandler('nexttrack', () => actionsRef.current.playNext())
-      navigator.mediaSession.setActionHandler('seekbackward', (d) => actionsRef.current.seek(audioRef.current.currentTime - (d.seekOffset || 10)))
-      navigator.mediaSession.setActionHandler('seekforward', (d) => actionsRef.current.seek(audioRef.current.currentTime + (d.seekOffset || 10)))
-      navigator.mediaSession.setActionHandler('seekto', (d) => d.seekTime !== undefined && actionsRef.current.seek(d.seekTime))
-    } catch {}
+    const audio = audioRef.current
+    const handlers = {
+      play: () => {
+        if (audio.paused) actionsRef.current.togglePlayPause()
+      },
+      pause: () => {
+        if (!audio.paused) actionsRef.current.togglePlayPause()
+      },
+      previoustrack: () => actionsRef.current.playPrev(),
+      nexttrack: () => actionsRef.current.playNext(),
+      seekbackward: (details) => actionsRef.current.seek(audio.currentTime - (details.seekOffset || 10)),
+      seekforward: (details) => actionsRef.current.seek(audio.currentTime + (details.seekOffset || 10)),
+      seekto: (details) => {
+        if (details.seekTime !== undefined) actionsRef.current.seek(details.seekTime)
+      }
+    }
+
+    Object.entries(handlers).forEach(([action, handler]) => {
+      try {
+        navigator.mediaSession.setActionHandler(action, handler)
+      } catch {
+        // Unsupported actions should not prevent the remaining system controls from working.
+      }
+    })
   }, [])
 
   return {
@@ -609,6 +701,7 @@ export function usePlayer({ showToast, persistKey = '' }) {
     shuffle,
     repeat,
     volume,
+    playbackRate,
     sleepTimerMode,
     sleepRemainingSec,
     playAtIndex,
@@ -618,9 +711,14 @@ export function usePlayer({ showToast, persistKey = '' }) {
     playPrev,
     seek,
     changeVolume,
+    changePlaybackRate,
     toggleShuffle,
+    setShuffleMode,
     toggleRepeat,
+    setRepeatMode,
     removeFromQueue,
+    reorderQueue,
+    replaceQueue,
     clearUpcoming,
     addToQueue,
     playNextInQueue,

@@ -6,9 +6,6 @@ import {
   Loader2,
   Lock,
   Mail,
-  Moon,
-  Music2,
-  Sun,
   User
 } from 'lucide-react'
 
@@ -40,8 +37,6 @@ function formatFirebaseError(err) {
 
 export function AuthView({
   initialMode = 'signin',
-  theme,
-  onToggleTheme,
   isConfigured,
   onBack,
   onSignInGoogle,
@@ -58,6 +53,18 @@ export function AuthView({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [resetSent, setResetSent] = useState(false)
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return undefined
+    const keepFocusedFieldVisible = () => {
+      const active = document.activeElement
+      if (active instanceof HTMLElement && (active.matches('input') || active.matches('button'))) {
+        requestAnimationFrame(() => active.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+      }
+    }
+    window.visualViewport.addEventListener('resize', keepFocusedFieldVisible)
+    return () => window.visualViewport?.removeEventListener('resize', keepFocusedFieldVisible)
+  }, [])
 
   useEffect(() => {
     setMode(initialMode === 'signup' ? 'signup' : 'signin')
@@ -112,40 +119,23 @@ export function AuthView({
 
   return (
     <div className="auth-shell">
-      <div className="landing-aura" aria-hidden="true" />
-
       <header className="auth-topbar">
-        <button type="button" className="auth-back-btn" onClick={onBack}>
-          <ArrowLeft size={16} />
-          <span>Home</span>
-        </button>
-
-        <button
-          type="button"
-          className="theme-btn"
-          onClick={onToggleTheme}
-          title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
-          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-        >
-          {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+        <button type="button" className="auth-back-btn" onClick={onBack} aria-label="Back" title="Back">
+          <ArrowLeft size={17} />
         </button>
       </header>
 
       <main className="auth-stage">
         <section className="auth-card" aria-label="Authentication">
           <div className="auth-panel">
-            <div className="auth-brand">
-              <span className="brand-dot"><Music2 size={16} /></span>
-              <span className="brand-text-always">music</span>
-            </div>
-
             {!isConfigured ? (
               <div className="auth-panel-body">
-                <h1>Sign-in setup required</h1>
-                <p className="auth-sub">
-                  Add your Firebase keys (`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`,
-                  `VITE_FIREBASE_PROJECT_ID`, `FIREBASE_PROJECT_ID`) in <code>.env</code> to enable user accounts.
-                </p>
+                <div className="auth-heading">
+                  <h1>Sign-in setup required</h1>
+                  <p className="auth-sub">
+                    Account sign-in is not available in this deployment yet. Please try again later or continue using the app without an account.
+                  </p>
+                </div>
               </div>
             ) : forgotMode ? (
               <div className="auth-panel-body">
@@ -217,31 +207,9 @@ export function AuthView({
                     className={`auth-tab ${mode === 'signup' ? 'active' : ''}`}
                     onClick={() => switchMode('signup')}
                   >
-                    Create account
+                    Sign up
                   </button>
                 </div>
-
-                <div className="auth-heading">
-                  <h1>{mode === 'signup' ? 'Create account' : 'Sign in'}</h1>
-                  <p className="auth-sub">
-                    {mode === 'signup'
-                      ? 'Save liked songs and playlists.'
-                      : 'Access your saved music.'}
-                  </p>
-                </div>
-
-                <button type="button" className="auth-google-btn" onClick={handleGoogle} disabled={busy} aria-busy={busy}>
-                  <svg className="google-mark" viewBox="0 0 24 24" aria-hidden="true">
-                    <path fill="#EA4335" d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.8-5.4 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.3 14.6 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12s4.3 9.6 9.6 9.6c5.5 0 9.2-3.9 9.2-9.4 0-.6-.1-1.1-.2-1.6H12z" />
-                    <path fill="#34A853" d="M3.5 7.4l3.2 2.3C7.6 7.9 9.6 6.6 12 6.6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.3 14.6 2.4 12 2.4 8.3 2.4 5.1 4.5 3.5 7.4z" />
-                    <path fill="#FBBC05" d="M12 21.6c2.5 0 4.7-.8 6.3-2.3l-2.9-2.4c-.8.6-1.9 1-3.4 1-2.6 0-4.9-1.7-5.7-4.1l-3.2 2.5C4.8 19.4 8.1 21.6 12 21.6z" />
-                    <path fill="#4285F4" d="M21.2 12.2c0-.6-.1-1.1-.2-1.6H12v3.9h5.4c-.3 1.3-1 2.4-2 3.1l2.9 2.4c1.7-1.6 2.9-4.1 2.9-7.8z" />
-                  </svg>
-                  {busy && <Loader2 size={16} className="spin" aria-hidden="true" />}
-                  <span>{busy ? 'Connecting to Google…' : 'Continue with Google'}</span>
-                </button>
-
-                <div className="auth-divider"><span>or</span></div>
 
                 <form className="auth-form" onSubmit={handleSubmit}>
                   {mode === 'signup' && (
@@ -329,9 +297,22 @@ export function AuthView({
 
                   <button type="submit" className="auth-submit-btn" disabled={busy}>
                     {busy ? <Loader2 size={16} className="spin" /> : null}
-                    <span>{mode === 'signup' ? 'Create account' : 'Sign in'}</span>
+                    <span>{mode === 'signup' ? 'Sign up' : 'Sign in'}</span>
                   </button>
                 </form>
+
+                <div className="auth-divider"><span>or</span></div>
+
+                <button type="button" className="auth-google-btn" onClick={handleGoogle} disabled={busy} aria-busy={busy}>
+                  <svg className="google-mark" viewBox="0 0 24 24" aria-hidden="true">
+                    <path fill="#EA4335" d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.8-5.4 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.3 14.6 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12s4.3 9.6 9.6 9.6c5.5 0 9.2-3.9 9.2-9.4 0-.6-.1-1.1-.2-1.6H12z" />
+                    <path fill="#34A853" d="M3.5 7.4l3.2 2.3C7.6 7.9 9.6 6.6 12 6.6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.3 14.6 2.4 12 2.4 8.3 2.4 5.1 4.5 3.5 7.4z" />
+                    <path fill="#FBBC05" d="M12 21.6c2.5 0 4.7-.8 6.3-2.3l-2.9-2.4c-.8.6-1.9 1-3.4 1-2.6 0-4.9-1.7-5.7-4.1l-3.2 2.5C4.8 19.4 8.1 21.6 12 21.6z" />
+                    <path fill="#4285F4" d="M21.2 12.2c0-.6-.1-1.1-.2-1.6H12v3.9h5.4c-.3 1.3-1 2.4-2 3.1l2.9 2.4c1.7-1.6 2.9-4.1 2.9-7.8z" />
+                  </svg>
+                  {busy && <Loader2 size={16} className="spin" aria-hidden="true" />}
+                  <span>{busy ? 'Connecting to Google…' : 'Continue with Google'}</span>
+                </button>
               </div>
             )}
           </div>

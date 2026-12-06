@@ -6,7 +6,6 @@ import { isFirebaseConfigured, verifyFirebaseToken } from '../../common/auth/fir
 
 const MAX_PLAYLISTS_PER_USER = 100;
 const MAX_TRACKS_PER_PLAYLIST = 500;
-
 const OptionalHttpsUrl = z.string().max(1000).refine(
     (val) => {
         if (!val) return true;
@@ -39,6 +38,42 @@ export const TrackSnapshotSchema = z.object({
     coverImage: OptionalHttpsUrl,
     hasLyrics: z.boolean().optional(),
     lyricsId: z.string().nullable().optional()
+});
+
+const PlaybackStateSchema = z.object({
+    activeDeviceId: z.string().uuid(),
+    deviceName: z.string().min(1).max(80),
+    queue: z.array(TrackSnapshotSchema).max(40),
+    currentIndex: z.number().int().min(-1).max(39),
+    currentTrack: TrackSnapshotSchema.nullable(),
+    isPlaying: z.boolean(),
+    position: z.number().finite().nonnegative().max(86400),
+    duration: z.number().finite().nonnegative().max(86400),
+    volume: z.number().min(0).max(1),
+    shuffle: z.boolean(),
+    repeat: z.enum(['none', 'all', 'one'])
+});
+const DeviceSchema = z.object({
+    deviceId: z.string().uuid(),
+    name: z.string().min(1).max(80),
+    kind: z.enum(['phone', 'tablet', 'computer', 'other'])
+});
+const ControlCommandSchema = z.object({
+    targetDeviceId: z.string().uuid(),
+    kind: z.enum(['toggle', 'next', 'previous', 'seek', 'shuffle', 'repeat', 'volume', 'setQueue', 'playQueue', 'transfer']),
+    payload: z.object({
+        seconds: z.number().finite().nonnegative().max(86400).optional(),
+        volume: z.number().min(0).max(1).optional(),
+        queue: z.array(TrackSnapshotSchema).max(40).optional(),
+        currentIndex: z.number().int().min(0).max(39).optional(),
+        position: z.number().finite().nonnegative().max(86400).optional(),
+        isPlaying: z.boolean().optional(),
+        shuffle: z.boolean().optional(),
+        enabled: z.boolean().optional(),
+        repeat: z.enum(['none', 'all', 'one']).optional(),
+        track: TrackSnapshotSchema.optional(),
+        deviceName: z.string().min(1).max(80).optional()
+    }).default({})
 });
 
 const serializePlaylist = (doc) => ({
@@ -137,6 +172,167 @@ export const createLibraryRoutes = ({
                 playlists: playlistDocs.map(serializePlaylist)
             }
         });
+    });
+
+    router.post('/playback/devices', async (c) => {
+        const body = await c.req.json().catch(() => null);
+        const parsed = DeviceSchema.safeParse(body);
+        if (!parsed.success) return c.json({ success: false, message: 'Invalid device details' }, 400);
+        const user = c.get('user');
+        const db = await getDatabase();
+        const { deviceId, name, kind } = parsed.data;
+        const now = new Date();
+        await db.collection('playback_devices').updateOne(
+            { userId: user.uid, deviceId },
+            { $set: { userId: user.uid, deviceId, name, kind, lastSeenAt: now } },
+            { upsert: true }
+        );
+        return c.json({ success: true, data: { serverTime: now.getTime() } });
+    });
+
+    router.get('/playback', async (c) => {
+        const user = c.get('user');
+        const db = await getDatabase();
+        const now = Date.now();
+        const [session, devices] = await Promise.all([
+            db.collection('playback_sessions').findOne({ _id: user.uid }),
+            db.collection('playback_devices')
+                .find({ userId: user.uid, lastSeenAt: { $gt: new Date(now - 45_000) } })
+                .project({ _id: 0, deviceId: 1, name: 1, kind: 1, lastSeenAt: 1 })
+                .sort({ lastSeenAt: -1 })
+                .limit(12)
+                .toArray()
+        ]);
+        const deviceId = c.req.query('deviceId') || '';
+        const afterRaw = c.req.query('after');
+        const after = afterRaw === undefined ? (session?.commandSeq || 0) : Number(afterRaw);
+        if (deviceId && (!z.string().uuid().safeParse(deviceId).success || !Number.isSafeInteger(after) || after < 0)) {
+            return c.json({ success: false, message: 'Invalid playback cursor' }, 400);
+        }
+        const commands = deviceId
+            ? await db.collection('playback_commands')
+                .find({ userId: user.uid, targetDeviceId: deviceId, seq: { $gt: after }, expiresAt: { $gt: new Date(now) } })
+                .sort({ seq: 1 })
+                .limit(20)
+                .project({ _id: 0, seq: 1, kind: 1, payload: 1 })
+                .toArray()
+            : [];
+        return c.json({
+            success: true,
+            data: {
+                serverTime: now,
+                commandSeq: session?.commandSeq || 0,
+                session: session?.activeUntil?.getTime?.() > now ? session : null,
+                devices,
+                commands
+            }
+        });
+    });
+
+    router.put('/playback', async (c) => {
+        const body = await c.req.json().catch(() => null);
+        const parsed = PlaybackStateSchema.safeParse(body);
+        if (!parsed.success) return c.json({ success: false, message: 'Invalid playback state' }, 400);
+        const user = c.get('user');
+        const db = await getDatabase();
+        const now = new Date();
+        const playback = db.collection('playback_sessions');
+        const { activeDeviceId, deviceName, ...state } = parsed.data;
+        const current = await playback.findOne({ _id: user.uid });
+        const isTransferClaim = current?.pendingTransferDeviceId === activeDeviceId && current?.pendingTransferUntil?.getTime?.() > now.getTime();
+        const filter = {
+            _id: user.uid,
+            $or: [
+                { activeDeviceId },
+                { activeUntil: { $lte: now } },
+                { activeDeviceId: { $exists: false } },
+                { pendingTransferDeviceId: activeDeviceId, pendingTransferUntil: { $gt: now } }
+            ]
+        };
+        try {
+            const result = await playback.findOneAndUpdate(
+                filter,
+                {
+                    $set: {
+                        activeDeviceId,
+                        deviceName,
+                        ...state,
+                        updatedAt: now,
+                        activeUntil: new Date(now.getTime() + 30_000)
+                    },
+                    ...(isTransferClaim ? { $unset: { pendingTransferDeviceId: '', pendingTransferUntil: '' } } : {})
+                },
+                { upsert: true, returnDocument: 'after' }
+            );
+            return c.json({ success: true, data: { updatedAt: result?.updatedAt || now } });
+        } catch (error) {
+            if (error?.code === 11000) {
+                return c.json({ success: false, code: 'DEVICE_ACTIVE_ELSEWHERE', message: 'Playback is active on another device' }, 409);
+            }
+            throw error;
+        }
+    });
+
+    router.post('/playback/commands', async (c) => {
+        const body = await c.req.json().catch(() => null);
+        const parsed = ControlCommandSchema.safeParse(body);
+        if (!parsed.success) return c.json({ success: false, message: 'Invalid playback command' }, 400);
+        const user = c.get('user');
+        const db = await getDatabase();
+        const sessions = db.collection('playback_sessions');
+        const now = new Date();
+        const session = await sessions.findOne({ _id: user.uid, activeUntil: { $gt: now } });
+        if (!session) return c.json({ success: false, code: 'NO_ACTIVE_DEVICE', message: 'No active player is connected' }, 409);
+
+        const { targetDeviceId, kind, payload } = parsed.data;
+        if (kind === 'transfer') {
+            const target = await db.collection('playback_devices').findOne({
+                userId: user.uid,
+                deviceId: targetDeviceId,
+                lastSeenAt: { $gt: new Date(now.getTime() - 45_000) }
+            });
+            if (!target) return c.json({ success: false, code: 'DEVICE_OFFLINE', message: 'That device is no longer available' }, 409);
+            await sessions.updateOne(
+                { _id: user.uid, activeDeviceId: session.activeDeviceId },
+                { $set: { pendingTransferDeviceId: targetDeviceId, pendingTransferUntil: new Date(now.getTime() + 30_000) } }
+            );
+        } else if (targetDeviceId !== session.activeDeviceId) {
+            return c.json({ success: false, code: 'DEVICE_NOT_ACTIVE', message: 'Playback is active on another device' }, 409);
+        }
+
+        const updated = await sessions.findOneAndUpdate(
+            { _id: user.uid },
+            { $inc: { commandSeq: 1 } },
+            { returnDocument: 'after' }
+        );
+        const seq = updated?.commandSeq || 1;
+        await db.collection('playback_commands').insertOne({
+            userId: user.uid,
+            targetDeviceId,
+            seq,
+            kind,
+            payload,
+            createdAt: now,
+            expiresAt: new Date(now.getTime() + 60_000)
+        });
+        return c.json({ success: true, data: { seq } }, 202);
+    });
+
+    router.get('/playback/commands', async (c) => {
+        const deviceId = c.req.query('deviceId') || '';
+        const after = Number(c.req.query('after') || 0);
+        if (!z.string().uuid().safeParse(deviceId).success || !Number.isSafeInteger(after) || after < 0) {
+            return c.json({ success: false, message: 'Invalid command cursor' }, 400);
+        }
+        const user = c.get('user');
+        const db = await getDatabase();
+        const commands = await db.collection('playback_commands')
+            .find({ userId: user.uid, targetDeviceId: deviceId, seq: { $gt: after }, expiresAt: { $gt: new Date() } })
+            .sort({ seq: 1 })
+            .limit(20)
+            .project({ _id: 0, seq: 1, kind: 1, payload: 1 })
+            .toArray();
+        return c.json({ success: true, data: { commands } });
     });
 
     router.post('/likes', async (c) => {

@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 
-export function MarqueeText({ text = '', as: Tag = 'span', className = '' }) {
+export function MarqueeText({ text = '', children, as: Tag = 'span', className = '', ...props }) {
   const wrapRef = useRef(null)
   const textRef = useRef(null)
   const [shift, setShift] = useState(0)
@@ -33,9 +33,9 @@ export function MarqueeText({ text = '', as: Tag = 'span', className = '' }) {
     : undefined
 
   return (
-    <Tag ref={wrapRef} className={`marquee-wrap ${scrolling ? 'is-scrolling' : ''} ${className}`}>
+    <Tag ref={wrapRef} className={`marquee-wrap ${scrolling ? 'is-scrolling' : ''} ${className}`} {...props}>
       <span ref={textRef} className="marquee-inner" style={style}>
-        {text}
+        {children ?? text}
       </span>
     </Tag>
   )

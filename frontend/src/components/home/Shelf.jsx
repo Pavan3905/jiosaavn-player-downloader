@@ -1,17 +1,18 @@
 import React, { memo, useRef } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { MusicCard } from './MusicCard.jsx'
+import { PlaylistCard } from './PlaylistCard.jsx'
 
-export const HomeShelf = memo(function HomeShelf({
+export const Shelf = memo(function Shelf({
   shelf,
   onCardClick,
   onQuickPlay,
-  onQuickDownload,
+  onSeeAll,
   currentTrackId,
-  isPlaying,
-  downloadingTrackIds
+  isPlaying
 }) {
   const railRef = useRef(null)
+  if (!shelf?.items?.length) return null
+
   const shelfKey = shelf.key || `${shelf.id}-${shelf.language || shelf.title}`
 
   const scroll = (direction) => {
@@ -22,32 +23,38 @@ export const HomeShelf = memo(function HomeShelf({
   }
 
   return (
-    <section className="home-shelf" aria-labelledby={`shelf-${shelfKey}`}>
+    <section className="home-shelf is-offscreen-opt" aria-labelledby={`shelf-${shelfKey}`}>
       <div className="home-shelf-heading">
         <h2 id={`shelf-${shelfKey}`}>{shelf.title}</h2>
-        <div className="shelf-controls">
-          <button type="button" onClick={() => scroll(-1)} aria-label={`Scroll ${shelf.title} left`}>
-            <ChevronLeft size={17} />
-          </button>
-          <button type="button" onClick={() => scroll(1)} aria-label={`Scroll ${shelf.title} right`}>
-            <ChevronRight size={17} />
-          </button>
+        <div className="shelf-head-actions">
+          {onSeeAll && (
+            <button type="button" className="see-all-btn" onClick={() => onSeeAll(shelf)}>
+              See all
+            </button>
+          )}
+          <div className="shelf-controls">
+            <button type="button" onClick={() => scroll(-1)} aria-label={`Scroll ${shelf.title} left`}>
+              <ChevronLeft size={17} />
+            </button>
+            <button type="button" onClick={() => scroll(1)} aria-label={`Scroll ${shelf.title} right`}>
+              <ChevronRight size={17} />
+            </button>
+          </div>
         </div>
       </div>
+
       <div className="home-shelf-rail" ref={railRef}>
         {shelf.items.map((item) => {
           const itemType = item.cardType || shelf.id
           return (
-            <MusicCard
+            <PlaylistCard
               key={`${shelfKey}-${item.id}`}
               item={item}
               type={itemType}
               onClick={onCardClick}
               onQuickPlay={onQuickPlay}
-              onQuickDownload={itemType === 'songs' ? onQuickDownload : undefined}
               isCurrent={itemType === 'songs' && currentTrackId === item.id}
               isPlaying={isPlaying}
-              isDownloading={Boolean(downloadingTrackIds?.has(item.id))}
             />
           )
         })}

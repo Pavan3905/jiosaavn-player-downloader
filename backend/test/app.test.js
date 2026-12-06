@@ -4,7 +4,8 @@ import app, { App } from '../src/app.js'
 import { createLibraryRoutes } from '../src/modules/library/library.routes.js'
 import { rankSongs, pickTopResult, getReleaseTimestamp } from '../src/modules/search/helpers/search-rank.helper.js'
 import { pickBestLrclibMatch } from '../src/modules/songs/services/song.service.js'
-import { parseLrcLyrics, normalizeTrack, getAudioCandidates } from '../../frontend/src/utils/helpers.js'
+import { sanitizeHomeText, dedupeFeedItems } from '../src/common/helpers/home.helper.js'
+import { parseLrcLyrics, normalizeTrack, getAudioCandidates, decodeHtmlEntities, dedupeMediaItems } from '../../frontend/src/utils/helpers.js'
 import { tagMp4 } from '../../frontend/src/utils/audioTagger.js'
 import { TrackSnapshotSchema } from '../src/modules/library/library.routes.js'
 
@@ -281,4 +282,28 @@ test('GET /api/download uses media rate-limit bucket above 120 req/min', async (
     })
     assert.equal(res.status, 403)
   }
+})
+
+test('sanitizeHomeText & decodeHtmlEntities normalize malformed quotes and extra spaces', () => {
+  assert.equal(sanitizeHomeText('(From &quot; Mr. &amp; Mrs. Grey&quot;)'), '(From "Mr. & Mrs. Grey")')
+  assert.equal(sanitizeHomeText("Title (From '' Movie '')"), 'Title (From "Movie")')
+  assert.equal(decodeHtmlEntities('(From " Mr. &amp; Mrs. Grey")'), '(From "Mr. & Mrs. Grey")')
+  assert.equal(decodeHtmlEntities("Song (From '' Movie '')"), 'Song (From "Movie")')
+})
+
+test('dedupeFeedItems & dedupeMediaItems remove duplicate IDs and repeated song versions', () => {
+  const backendItems = dedupeFeedItems([
+    { id: '1', name: 'Ji Ji Re Ji', cardType: 'songs', artists: { primary: [{ name: 'Artist A' }] } },
+    { id: '1', name: 'Ji Ji Re Ji', cardType: 'songs', artists: { primary: [{ name: 'Artist A' }] } },
+    { id: '2', name: 'Ji Ji Re Ji (From "Movie")', cardType: 'songs', artists: { primary: [{ name: 'Artist A, Artist B' }] } },
+    { id: '3', name: 'Ji Ji Re Ji', cardType: 'songs', artists: { primary: [{ name: 'Different Artist' }] } }
+  ])
+  assert.deepEqual(backendItems.map((x) => x.id), ['1', '3'])
+
+  const frontendItems = dedupeMediaItems([
+    { id: 'p1', name: 'Latest Hindi', cardType: 'playlists' },
+    { id: 'p2', name: 'Latest Hindi', cardType: 'playlists' },
+    { id: 'p3', name: 'Top Tamil', cardType: 'playlists' }
+  ], 'playlists')
+  assert.deepEqual(frontendItems.map((x) => x.id), ['p1', 'p3'])
 })

@@ -85,6 +85,7 @@ flowchart LR
 | Playlist limit counter | MongoDB `user_library_counters` | One counter document per Firebase UID supports the playlist limit. |
 | Current queue and volume | Browser `localStorage` | Key is scoped to the signed-in UID. Queue snapshots are capped at 30 tracks; stream URLs are stripped and re-resolved. This is device-local, not synced across devices. |
 | Downloaded audio | User’s device | M4A is assembled/downloaded in the browser. Download history is not currently a server-side library record. |
+| Listening history | Browser `IndexedDB` with a `localStorage` fallback | Scoped to the signed-in user on this device; capped at 500 plays, with pause, clear, remove/undo, and cross-tab updates. A play is recorded after 30 seconds or half of a shorter track. It is not synced across devices. |
 | Discovery/search caches | API process memory and HTTP cache | Cached public catalog responses are temporary; they are not a durable user profile. |
 
 ### Current MongoDB document shapes
@@ -114,9 +115,9 @@ flowchart LR
 
 Existing indexes support unique likes by `(userId, trackId)`, likes ordered by owner/date, playlists ordered by owner/update date, and unique playlist membership plus ordered playlist reads. The API currently caps a user at 100 playlists, 500 tracks per playlist, and returns up to 500 likes and 100 playlists in the library summary.
 
-### Recommended additions (not present yet)
+See [MongoDB Data Blueprint](./DATABASE_BLUEPRINT.md) for a code-level assessment, listening-history sync design, index guidance, privacy/retention policy, and migration plan.
 
-Add a `user_preferences` document only when settings need to sync across devices: `{ userId, theme, language, audioQuality, updatedAt }`. Add `recently_played` only with a clear user benefit and retention policy; keep a bounded history (for example the latest 100 entries) and allow clearing it. Avoid storing raw search history or listening analytics by default. If download history is added, store only lightweight metadata and a timestamp—never copy audio files into MongoDB.
+The target server-side history design, retention recommendations, indexes, and migration steps are documented in [MongoDB Data Blueprint](./DATABASE_BLUEPRINT.md). Avoid storing raw search history or audio files in MongoDB.
 
 ## 6. Private-data flow
 

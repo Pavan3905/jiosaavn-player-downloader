@@ -1,16 +1,14 @@
 import React, { memo } from 'react'
-import { Play, Pause, Download, Loader2 } from 'lucide-react'
-import { decodeHtmlEntities, formatDuration, prefetchCollection, FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
+import { Pause, Play } from 'lucide-react'
+import { decodeHtmlEntities, FALLBACK_COVER, formatDuration, handleImageError, prefetchCollection } from '../../utils/helpers.js'
 
-export const MusicCard = memo(function MusicCard({
+export const PlaylistCard = memo(function PlaylistCard({
   item,
   type,
   onClick,
   onQuickPlay,
-  onQuickDownload,
   isCurrent = false,
-  isPlaying = false,
-  isDownloading = false
+  isPlaying = false
 }) {
   const effectiveType = item.cardType || type || 'playlists'
   const img =
@@ -30,11 +28,11 @@ export const MusicCard = memo(function MusicCard({
   const canQuickPlay = isSong || effectiveType === 'albums' || effectiveType === 'playlists'
 
   const meta = isSong
-    ? [rawArtist, item.duration ? formatDuration(item.duration) : ''].filter(Boolean).join(' • ')
+    ? [rawArtist, item.duration ? formatDuration(item.duration) : ''].filter(Boolean).join(' · ')
     : effectiveType === 'playlists'
       ? (item.songCount ? `${item.songCount} tracks` : rawArtist || 'Playlist')
       : effectiveType === 'albums'
-        ? [rawArtist, item.year].filter(Boolean).join(' • ') || 'Album'
+        ? [rawArtist, item.year].filter(Boolean).join(' · ') || 'Album'
         : 'Artist'
 
   const handlePrefetch = () => {
@@ -50,27 +48,26 @@ export const MusicCard = memo(function MusicCard({
       onFocus={handlePrefetch}
     >
       <div className={`card-cover-wrap ${isArtist ? 'artist-avatar' : ''}`}>
-        <button type="button" className="card-cover-button" onClick={openItem} aria-label={`Open ${title}${meta ? `, ${meta}` : ''}`}>
-          <img className="card-cover" src={img} alt="" loading="lazy" decoding="async" onError={handleImageError} />
+        <button
+          type="button"
+          className="card-cover-button"
+          onClick={openItem}
+          aria-label={`Open ${title}${meta ? `, ${meta}` : ''}`}
+        >
+          <img
+            className="card-cover"
+            src={img}
+            alt=""
+            width="200"
+            height="200"
+            loading="lazy"
+            decoding="async"
+            onError={handleImageError}
+          />
         </button>
+
         {canQuickPlay && (
           <div className="card-hover-actions">
-            {isSong && onQuickDownload ? (
-              <button
-                type="button"
-                className="card-dl-fab"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onQuickDownload(item)
-                }}
-                disabled={isDownloading}
-                title={`Download ${title}`}
-                aria-label={`Download ${title}`}
-              >
-                {isDownloading ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
-              </button>
-            ) : <span />}
-
             <button
               type="button"
               className="card-play-fab"
@@ -88,8 +85,23 @@ export const MusicCard = memo(function MusicCard({
           </div>
         )}
       </div>
-      <button type="button" className="card-title card-title-button" onClick={openItem} title={title}>{title}</button>
-      <div className="card-desc" title={meta}>{meta}</div>
+
+      <button
+        type="button"
+        className="card-title-button"
+        onClick={openItem}
+        onKeyDown={(e) => {
+          if (e.code === 'Space' && canQuickPlay) {
+            e.preventDefault()
+            if (!isSong && onQuickPlay) onQuickPlay(item.id, effectiveType)
+            else openItem()
+          }
+        }}
+        title={title}
+      >
+        <span className="card-title">{title}</span>
+      </button>
+      <span className="card-meta" title={meta}>{meta}</span>
     </article>
   )
 })

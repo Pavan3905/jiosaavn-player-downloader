@@ -11,7 +11,10 @@ const ensureIndexes = async (db) => {
         db.collection('liked_songs').createIndex({ userId: 1, createdAt: -1 }),
         db.collection('playlists').createIndex({ userId: 1, updatedAt: -1 }),
         db.collection('playlist_tracks').createIndex({ playlistId: 1, trackId: 1 }, { unique: true }),
-        db.collection('playlist_tracks').createIndex({ playlistId: 1, order: 1, addedAt: 1 })
+        db.collection('playlist_tracks').createIndex({ playlistId: 1, order: 1, addedAt: 1 }),
+        db.collection('playback_devices').createIndex({ userId: 1, lastSeenAt: -1 }),
+        db.collection('playback_commands').createIndex({ userId: 1, targetDeviceId: 1, seq: 1 }),
+        db.collection('playback_commands').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
     ]);
     indexesInitialized = true;
 };

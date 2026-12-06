@@ -1,14 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  createUserWithEmailAndPassword,
-  onIdTokenChanged,
-  sendPasswordResetEmail,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut,
-  updateProfile
-} from 'firebase/auth'
-import { auth, googleProvider, isFirebaseConfigured } from '../lib/firebase.js'
+import { getCurrentIdToken, getCurrentUid, signOutUser as firebaseSignOut } from '../lib/authActions.js'
+import { isFirebaseConfigured } from '../lib/firebaseConfig.js'
 import { apiUrl, normalizeTrack } from '../utils/helpers.js'
 
 const toTrackPayload = (track) => ({
@@ -32,18 +24,14 @@ const toTrackPayload = (track) => ({
   lyricsId: track.lyricsId || null
 })
 
-export function useAuthLibrary({ showToast, onRequireAuth }) {
-  const [user, setUser] = useState(null)
-  const [authReady, setAuthReady] = useState(!isFirebaseConfigured)
-  const [libraryLoading, setLibraryLoading] = useState(false)
+export function useAuthLibrary({ user, showToast, onRequireAuth }) {
+  const [libraryLoading, setLibraryLoading] = useState(Boolean(user))
   const [likes, setLikes] = useState([])
   const [playlists, setPlaylists] = useState([])
   const libraryUidRef = useRef('')
 
   const authFetch = useCallback(async (endpoint, options = {}) => {
-    const activeUser = auth?.currentUser
-    if (!activeUser) throw new Error('Sign in required')
-    const freshToken = await activeUser.getIdToken()
+    const freshToken = await getCurrentIdToken()
     const res = await fetch(apiUrl(endpoint), {
       ...options,
       headers: {
@@ -60,99 +48,53 @@ export function useAuthLibrary({ showToast, onRequireAuth }) {
   }, [])
 
   const refreshLibrary = useCallback(async () => {
-    const activeUser = auth?.currentUser
-    if (!activeUser) {
+    const activeUid = getCurrentUid()
+    if (!activeUid) {
       setLikes([])
       setPlaylists([])
       setLibraryLoading(false)
       return
     }
-    const activeUid = activeUser.uid
     setLibraryLoading(true)
     try {
       const json = await authFetch('/api/me/library')
-      if (auth?.currentUser?.uid !== activeUid) return
+      if (getCurrentUid() !== activeUid) return
       const d = json.data || {}
       setLikes((d.likes || []).map(normalizeTrack).filter(Boolean))
       setPlaylists(Array.isArray(d.playlists) ? d.playlists : [])
     } catch (err) {
-      if (auth?.currentUser?.uid === activeUid) {
+      if (getCurrentUid() === activeUid) {
         showToast(err.message || 'Could not load library', true)
       }
     } finally {
-      if (auth?.currentUser?.uid === activeUid) setLibraryLoading(false)
+      if (getCurrentUid() === activeUid) setLibraryLoading(false)
     }
   }, [authFetch, showToast])
 
   useEffect(() => {
-    if (!isFirebaseConfigured || !auth) {
-      setAuthReady(true)
-      return undefined
+    const nextUid = user?.uid || ''
+    if (libraryUidRef.current !== nextUid) {
+      libraryUidRef.current = nextUid
+      setLikes([])
+      setPlaylists([])
+      setLibraryLoading(Boolean(nextUid))
     }
-    const unsub = onIdTokenChanged(auth, async (nextUser) => {
-      const nextUid = nextUser?.uid || ''
-      if (libraryUidRef.current !== nextUid) {
-        libraryUidRef.current = nextUid
-        setLikes([])
-        setPlaylists([])
-        setLibraryLoading(Boolean(nextUser))
-      }
-      setUser(nextUser ? {
-        uid: nextUser.uid,
-        email: nextUser.email || '',
-        displayName: nextUser.displayName || '',
-        photoURL: nextUser.photoURL || ''
-      } : null)
-      setAuthReady(true)
-      if (nextUser) {
-        refreshLibrary()
-      } else {
-        setLikes([])
-        setPlaylists([])
-        setLibraryLoading(false)
-      }
-    })
-    return () => unsub()
-  }, [refreshLibrary])
+    if (nextUid) {
+      refreshLibrary()
+    } else {
+      setLikes([])
+      setPlaylists([])
+      setLibraryLoading(false)
+    }
+  }, [user?.uid, refreshLibrary])
 
   const likedIds = useMemo(() => new Set(likes.map((t) => t.id)), [likes])
 
-  const signInWithGoogle = useCallback(async () => {
-    if (!auth || !googleProvider) throw new Error('Firebase is not configured yet')
-    const cred = await signInWithPopup(auth, googleProvider)
-    showToast(`Signed in as ${cred.user.displayName || cred.user.email}`)
-    return cred.user
-  }, [showToast])
-
-  const signInWithEmail = useCallback(async (email, password) => {
-    if (!auth) throw new Error('Firebase is not configured yet')
-    const cred = await signInWithEmailAndPassword(auth, email.trim(), password)
-    showToast(`Signed in as ${cred.user.displayName || cred.user.email}`)
-    return cred.user
-  }, [showToast])
-
-  const signUpWithEmail = useCallback(async (name, email, password) => {
-    if (!auth) throw new Error('Firebase is not configured yet')
-    const cred = await createUserWithEmailAndPassword(auth, email.trim(), password)
-    if (name?.trim()) {
-      await updateProfile(cred.user, { displayName: name.trim() }).catch(() => {})
-    }
-    showToast(`Welcome, ${name?.trim() || cred.user.email}`)
-    return cred.user
-  }, [showToast])
-
   const signOutUser = useCallback(async () => {
-    if (!auth) return
-    await signOut(auth)
+    await firebaseSignOut()
     setLikes([])
     setPlaylists([])
     showToast('Signed out')
-  }, [showToast])
-
-  const resetPassword = useCallback(async (email) => {
-    if (!auth) throw new Error('Firebase is not configured yet')
-    await sendPasswordResetEmail(auth, email.trim())
-    showToast('Password reset link sent to your email')
   }, [showToast])
 
   const ensureSignedIn = useCallback(() => {
@@ -185,7 +127,6 @@ export function useAuthLibrary({ showToast, onRequireAuth }) {
       }
       return true
     } catch (err) {
-      // Revert on failure
       refreshLibrary()
       showToast(err.message || 'Could not update liked songs', true)
       return false
@@ -304,17 +245,13 @@ export function useAuthLibrary({ showToast, onRequireAuth }) {
   return {
     isConfigured: isFirebaseConfigured,
     user,
-    authReady,
+    authReady: true,
     libraryLoading,
     likes,
     likedIds,
     playlists,
     refreshLibrary,
-    signInWithGoogle,
-    signInWithEmail,
-    signUpWithEmail,
     signOutUser,
-    resetPassword,
     ensureSignedIn,
     toggleLike,
     createPlaylist,
