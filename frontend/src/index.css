@@ -818,10 +818,14 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 }
 .lang-chips-rail::-webkit-scrollbar { display: none; }
 .lang-chip {
-  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 108px;
+  width: 108px;
   scroll-snap-align: start;
   height: 36px;
-  padding: 0 16px;
+  padding: 0 8px;
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--text-2);
@@ -830,6 +834,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 }
 .lang-chip:hover { background: var(--surface-3); color: var(--text); }
 .lang-chip.is-selected {
+  white-space: nowrap;
   background: var(--chip-active-bg);
   color: var(--chip-active-ink);
 }

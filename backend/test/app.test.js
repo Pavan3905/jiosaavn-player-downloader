@@ -35,6 +35,28 @@ test('GET /api/search/overview reports upstream failures instead of empty succes
   }
 })
 
+test('GET /api/home preserves playlist results when browse modules are malformed', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (input) => {
+    const url = new URL(input)
+    const endpoint = url.searchParams.get('__call')
+    const data = endpoint === 'content.getBrowseModules'
+      ? { top_playlists: {}, new_albums: null, new_trending: {}, charts: [] }
+      : endpoint === 'search.getPlaylistResults'
+        ? { results: [{ id: 'playlist-1', title: 'Trending', type: 'playlist', image: '' }] }
+        : { results: [] }
+    return new Response(JSON.stringify(data), { status: 200 })
+  }
+  try {
+    const res = await app.request('/api/home?refresh=1')
+    assert.equal(res.status, 200)
+    const json = await res.json()
+    assert.equal(json.data.shelves[0].items[0].id, 'playlist-1')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 test('GET /api/stream rejects non-saavncdn hosts with 403', async () => {
   const res = await app.request('/api/stream?url=https://example.com/audio.mp4')
   assert.equal(res.status, 403)

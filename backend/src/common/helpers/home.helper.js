@@ -17,6 +17,13 @@ const pluralizeType = (type) => {
     return 'songs';
 };
 
+const normalizeFeedItems = (items, normalize) => Array.isArray(items)
+    ? items
+        .filter((item) => item && typeof item === 'object')
+        .map(normalize)
+        .filter(Boolean)
+    : [];
+
 export const sanitizeHomeText = (value) => {
     if (!value) return '';
     return String(value)
@@ -85,18 +92,20 @@ const sanitizeItemTextFields = (item) => {
 };
 
 const normalizeBrowseItem = (raw) => {
-    if (!raw || !raw.id) return null;
+    if (!raw || typeof raw !== 'object' || !raw.id) return null;
     if (raw.type === 'song') {
-        return sanitizeItemTextFields({ ...createSongPayload(raw), cardType: 'songs' });
+        const song = normalizeFeedSong(raw);
+        return song ? sanitizeItemTextFields({ ...song, cardType: 'songs' }) : null;
     }
 
     const cardType = pluralizeType(raw.type);
     const primaryArtists = raw.more_info?.artistMap?.primary_artists;
     const artistText = Array.isArray(primaryArtists) && primaryArtists.length
-        ? primaryArtists.map((a) => a.name).filter(Boolean).join(', ')
+        ? primaryArtists.map((artist) => artist?.name).filter(Boolean).join(', ')
         : raw.subtitle || raw.more_info?.firstname || '';
 
     const cleanName = sanitizeHomeText(raw.title || raw.name || 'Untitled') || 'Untitled';
+    const releaseDate = raw.more_info?.release_date;
     return {
         id: raw.id,
         name: cleanName,
@@ -104,15 +113,16 @@ const normalizeBrowseItem = (raw) => {
         type: raw.type || 'playlist',
         cardType,
         subtitle: sanitizeHomeText(artistText),
-        year: raw.year || raw.more_info?.release_date?.slice(0, 4) || null,
+        year: raw.year || (typeof releaseDate === 'string' ? releaseDate.slice(0, 4) : null),
         songCount: raw.more_info?.song_count ? Number(raw.more_info.song_count) : null,
         lastUpdated: raw.more_info?.last_updated ? Number(raw.more_info.last_updated) : 0,
-        image: createImageLinks(raw.image),
+        image: createImageLinks(typeof raw.image === 'string' ? raw.image : ''),
         url: raw.perma_url || ''
     };
 };
 
 const normalizeSearchPlaylist = (raw) => {
+    if (!raw || typeof raw !== 'object' || !raw.id) return null;
     const cleanName = sanitizeHomeText(raw.title || raw.name || 'Playlist') || 'Playlist';
     return {
         id: raw.id,
@@ -122,9 +132,31 @@ const normalizeSearchPlaylist = (raw) => {
         cardType: 'playlists',
         subtitle: raw.more_info?.song_count ? `${raw.more_info.song_count} tracks` : sanitizeHomeText(raw.subtitle || 'Playlist'),
         songCount: raw.more_info?.song_count ? Number(raw.more_info.song_count) : null,
-        image: createImageLinks(raw.image),
+        image: createImageLinks(typeof raw.image === 'string' ? raw.image : ''),
         url: raw.perma_url || ''
     };
+};
+
+const normalizeFeedSong = (song) => {
+    if (!song || typeof song !== 'object' || !song.id) return null;
+    const moreInfo = song.more_info && typeof song.more_info === 'object' ? song.more_info : {};
+    const artistMap = moreInfo.artistMap && typeof moreInfo.artistMap === 'object' ? moreInfo.artistMap : {};
+    const safeArtists = (artists) => Array.isArray(artists)
+        ? artists.filter((artist) => artist && typeof artist === 'object')
+        : [];
+    return createSongPayload({
+        ...song,
+        image: typeof song.image === 'string' ? song.image : '',
+        more_info: {
+            ...moreInfo,
+            artistMap: {
+                ...artistMap,
+                primary_artists: safeArtists(artistMap.primary_artists),
+                featured_artists: safeArtists(artistMap.featured_artists),
+                artists: safeArtists(artistMap.artists)
+            }
+        }
+    });
 };
 
 const buildLanguageShelf = async (language, releaseYear, bypassCache) => {
@@ -135,7 +167,7 @@ const buildLanguageShelf = async (language, releaseYear, bypassCache) => {
         bypassCache
     });
 
-    const results = Array.isArray(data?.results) ? data.results.map(createSongPayload) : [];
+    const results = normalizeFeedItems(data?.results, normalizeFeedSong);
     const langMatched = results.filter(
         (song) => song && (song.language || '').toLowerCase() === language.toLowerCase()
     );
@@ -181,9 +213,7 @@ const buildHomePayload = async (bypassCache = false) => {
     const freshSearchPlaylists = Array.isArray(latestPlaylistsResult?.data?.results)
         ? latestPlaylistsResult.data.results.map(normalizeSearchPlaylist)
         : [];
-    const editorialPlaylists = (modules?.top_playlists || [])
-        .map(normalizeBrowseItem)
-        .filter(Boolean)
+    const editorialPlaylists = normalizeFeedItems(modules?.top_playlists, normalizeBrowseItem)
         .sort((a, b) => (b.lastUpdated || 0) - (a.lastUpdated || 0));
 
     const mergedPlaylists = dedupeFeedItems([...freshSearchPlaylists, ...editorialPlaylists]);
@@ -200,7 +230,7 @@ const buildHomePayload = async (bypassCache = false) => {
 
     if (modules) {
         const newReleases = dedupeFeedItems(
-            (modules.new_albums || []).map(normalizeBrowseItem).filter(Boolean)
+            normalizeFeedItems(modules.new_albums, normalizeBrowseItem)
         ).slice(0, 15);
         if (newReleases.length) {
             shelves.push({
@@ -215,7 +245,7 @@ const buildHomePayload = async (bypassCache = false) => {
         const newReleaseIds = new Set(newReleases.map((item) => item.id));
         const newReleaseKeys = new Set(newReleases.map(getFeedItemDedupeKey).filter(Boolean));
         const allTrending = dedupeFeedItems(
-            (modules.new_trending || []).map(normalizeBrowseItem).filter(Boolean)
+            normalizeFeedItems(modules.new_trending, normalizeBrowseItem)
         );
         const uniqueTrending = allTrending.filter(
             (item) => !newReleaseIds.has(item.id) && !newReleaseKeys.has(getFeedItemDedupeKey(item))
@@ -241,7 +271,7 @@ const buildHomePayload = async (bypassCache = false) => {
         }
 
         const chartItems = dedupeFeedItems(
-            (modules.charts || []).map(normalizeBrowseItem).filter(Boolean)
+            normalizeFeedItems(modules.charts, normalizeBrowseItem)
         ).slice(0, 12);
         if (chartItems.length) {
             shelves.push({
