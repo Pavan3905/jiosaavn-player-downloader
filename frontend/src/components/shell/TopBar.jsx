@@ -1,5 +1,5 @@
 import React from 'react'
-import { ChevronLeft, Music2 } from 'lucide-react'
+import { ChevronLeft, Music2, Search } from 'lucide-react'
 import { GlobalSearch } from './GlobalSearch.jsx'
 import { ProfileMenu } from './ProfileMenu.jsx'
 
@@ -8,6 +8,7 @@ export function TopBar({
   pageTitle = 'Home',
   canGoBack = false,
   onGoBack,
+  onOpenMobileSearch,
   searchInputValue,
   onSearchChange,
   onSearchSubmit,
@@ -61,6 +62,15 @@ export function TopBar({
         </div>
 
         <div className="topbar-right">
+          <button
+            type="button"
+            className="topbar-mobile-search-btn"
+            onClick={onOpenMobileSearch}
+            aria-label="Search music"
+            title="Search music"
+          >
+            <Search size={20} />
+          </button>
           <ProfileMenu
             user={user}
             themePreference={themePreference}

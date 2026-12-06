@@ -1,5 +1,5 @@
 import React from 'react'
-import { ArrowRight, Music2 } from 'lucide-react'
+import { ArrowRight, Laptop, Moon, Music2, Sun } from 'lucide-react'
 
 export function LandingPage({ themePreference = 'system', onSelectTheme, onOpenAuth, onPreloadAuth }) {
   const openAuth = (mode) => {
@@ -43,17 +43,22 @@ export function LandingPage({ themePreference = 'system', onSelectTheme, onOpenA
           <span>© 2026 music</span>
         </div>
         <div className="landing-theme-switch" role="group" aria-label="Theme">
-          {['Light', 'Dark', 'System'].map((label) => {
-            const value = label.toLowerCase()
+          {[
+            { value: 'light', label: 'Light theme', Icon: Sun },
+            { value: 'dark', label: 'Dark theme', Icon: Moon },
+            { value: 'system', label: 'Use system theme', Icon: Laptop }
+          ].map(({ value, label, Icon }) => {
             return (
               <button
                 type="button"
                 key={value}
                 className={themePreference === value ? 'is-active' : ''}
                 aria-pressed={themePreference === value}
+                aria-label={label}
+                title={label}
                 onClick={() => onSelectTheme?.(value)}
               >
-                {label}
+                <Icon size={17} aria-hidden="true" />
               </button>
             )
           })}

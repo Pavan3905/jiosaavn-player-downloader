@@ -53,6 +53,7 @@ const LANG_CACHE_TTL_MS = 5 * 60 * 1000
 const SIDEBAR_STORAGE_KEY = 'music:sidebar-collapsed'
 const LANG_STORAGE_KEY = 'music:home-lang'
 const MEDIA_ORIGINS = ['https://c.saavncdn.com', 'https://aac.saavncdn.com']
+let sharedHomeCache = null
 
 function resolveInitialLang(params) {
   const urlLang = (params.get('lang') || '').trim().toLowerCase()
@@ -137,8 +138,9 @@ export default function WorkspaceShell({
   onRequireAuth
 }) {
   const searchInputRef = useRef(null)
+  const mobileSearchInputRef = useRef(null)
   const abortRef = useRef(null)
-  const homeCacheRef = useRef(null)
+  const homeCacheRef = useRef(sharedHomeCache)
   const langCacheRef = useRef(new Map())
   const loadingMoreRef = useRef(false)
   const sentinelRef = useRef(null)
@@ -146,6 +148,7 @@ export default function WorkspaceShell({
   const batchAbortRef = useRef(null)
   const bootedForUidRef = useRef('')
   const gSequenceRef = useRef(0)
+  const pullStartRef = useRef(null)
 
   const initialParams = new URLSearchParams(window.location.search)
   const initQ = initialParams.get('q') || ''
@@ -162,6 +165,7 @@ export default function WorkspaceShell({
   const [langFeed, setLangFeed] = useState(null)
   const [isLoadingLang, setIsLoadingLang] = useState(false)
   const [isRefreshingHome, setIsRefreshingHome] = useState(false)
+  const [pullDistance, setPullDistance] = useState(0)
   const [isScrolled, setIsScrolled] = useState(false)
   const [isKeyboardOpen, setIsKeyboardOpen] = useState(false)
 
@@ -400,7 +404,11 @@ export default function WorkspaceShell({
             })
           }
           res = await fetch(apiUrl(attempt === 0 && forceRefresh ? '/api/home?refresh=1' : '/api/home'), { signal: ctrl.signal })
-          if (!res.ok) throw new Error(`HTTP ${res.status}`)
+          if (!res.ok) {
+            let message = ''
+            try { message = (await res.clone().json())?.message || '' } catch {}
+            throw new Error(message || `Music feed request failed (${res.status})`)
+          }
           requestError = null
           break
         } catch (err) {
@@ -439,11 +447,15 @@ export default function WorkspaceShell({
       if (ctrl.signal.aborted || abortRef.current !== ctrl) return
       if (!shelves.length) throw new Error('Music feed is temporarily unavailable')
       homeCacheRef.current = { shelves, ts: Date.now() }
+      sharedHomeCache = homeCacheRef.current
       setHomeShelves(shelves)
       if (forceRefresh) showToast('Updated just now')
     } catch (err) {
       if (!ctrl.signal.aborted && abortRef.current === ctrl && err.name !== 'AbortError') {
-        setLoadError('Could not load music feed. Please try again.')
+        const message = err.name === 'TypeError'
+          ? 'Can’t connect to the music service. Check your connection and try again.'
+          : err.message || 'Could not load music feed. Please try again.'
+        setLoadError(message)
       }
     } finally {
       if (abortRef.current === ctrl) {
@@ -452,6 +464,38 @@ export default function WorkspaceShell({
       }
     }
   }, [showToast])
+
+  const handleHomeTouchStart = useCallback((event) => {
+    if (route !== 'home' || !window.matchMedia('(max-width: 767px)').matches || isRefreshingHome) return
+    if (event.touches.length !== 1 || event.target.closest('button, input, textarea, select, a, [role="button"], .lang-chips-rail')) return
+    const scrollTop = document.scrollingElement?.scrollTop ?? window.scrollY
+    if (scrollTop > 0) return
+    pullStartRef.current = { x: event.touches[0].clientX, y: event.touches[0].clientY }
+  }, [isRefreshingHome, route])
+
+  const handleHomeTouchMove = useCallback((event) => {
+    const start = pullStartRef.current
+    if (!start || event.touches.length !== 1) return
+    const dx = event.touches[0].clientX - start.x
+    const dy = event.touches[0].clientY - start.y
+    if (Math.abs(dx) > Math.abs(dy) || dy <= 0) {
+      setPullDistance(0)
+      return
+    }
+    const nextDistance = Math.min(72, Math.round(dy * 0.48))
+    setPullDistance((current) => Math.abs(current - nextDistance) >= 3 ? nextDistance : current)
+  }, [])
+
+  const handleHomeTouchEnd = useCallback(() => {
+    const shouldRefresh = pullDistance >= 58
+    pullStartRef.current = null
+    if (shouldRefresh) fetchHome(true)
+    else setPullDistance(0)
+  }, [fetchHome, pullDistance])
+
+  useEffect(() => {
+    if (!isRefreshingHome && pullDistance > 0) setPullDistance(0)
+  }, [isRefreshingHome, pullDistance])
 
   useEffect(() => {
     if (homeLang === 'All') {
@@ -898,7 +942,12 @@ export default function WorkspaceShell({
       setRoute('search')
       syncUrl({ nextRoute: 'search', push: true })
       if (focusSearch) {
-        requestAnimationFrame(() => searchInputRef.current?.focus())
+        requestAnimationFrame(() => {
+          const input = window.matchMedia('(max-width: 767px)').matches
+            ? mobileSearchInputRef.current
+            : searchInputRef.current
+          input?.focus()
+        })
       }
       return
     }
@@ -1370,6 +1419,7 @@ export default function WorkspaceShell({
           isScrolled={isScrolled}
           pageTitle={mobilePageTitle}
           canGoBack={Boolean(activeCollection)}
+          onOpenMobileSearch={() => navigateRoute('search', { focusSearch: true })}
           onGoBack={() => {
             if (activeCollection) {
               if (window.history.state?.appCollection?.id === activeCollection.id) return window.history.back()
@@ -1417,7 +1467,25 @@ export default function WorkspaceShell({
           onSignOut={library.signOutUser}
         />
 
-        <main id="main-content" className="container">
+        <main
+          id="main-content"
+          className="container"
+          onTouchStart={handleHomeTouchStart}
+          onTouchMove={handleHomeTouchMove}
+          onTouchEnd={handleHomeTouchEnd}
+          onTouchCancel={() => { pullStartRef.current = null; setPullDistance(0) }}
+        >
+          {isHomeView && (pullDistance > 0 || isRefreshingHome) && (
+            <div
+              className="home-pull-indicator"
+              style={{ height: isRefreshingHome ? 42 : pullDistance }}
+              role="status"
+              aria-live="polite"
+            >
+              <RefreshCw size={16} className={isRefreshingHome ? 'spin' : ''} />
+              <span>{isRefreshingHome ? 'Refreshing' : pullDistance >= 58 ? 'Release to refresh' : 'Pull to refresh'}</span>
+            </div>
+          )}
           {isHomeView && (
             <div className="home-canvas">
               <div className="home-top-strip">
@@ -1602,6 +1670,30 @@ export default function WorkspaceShell({
 
           {!activeCollection && route === 'search' && (
             <>
+              <form
+                className="mobile-search-entry"
+                role="search"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  const query = searchInput.trim()
+                  if (query) {
+                    setSearchQuery(query)
+                    runSearch(query, 0, false, searchType)
+                  }
+                }}
+              >
+                <Search size={18} aria-hidden="true" />
+                <input
+                  ref={mobileSearchInputRef}
+                  type="search"
+                  value={searchInput}
+                  onChange={(event) => setSearchInput(event.target.value)}
+                  placeholder="Search songs, artists, playlists"
+                  aria-label="Search songs, artists, playlists"
+                  enterKeyHint="search"
+                />
+                {isSearching && <Loader2 size={17} className="spin" aria-label="Searching" />}
+              </form>
               {Boolean(searchQuery.trim()) ? (
                 <div className="search-controls-row">
                   <nav className="cat-tabs search-cat-bar" role="tablist" aria-label="Search filter">
@@ -1644,7 +1736,7 @@ export default function WorkspaceShell({
                 <div className="empty-state">
                   <Search size={30} strokeWidth={1.5} />
                   <h2>Search songs, artists, and playlists</h2>
-                  <p>Start typing above to explore streaming tracks and curated playlists.</p>
+                  <p>Enter a song, artist, or playlist to search.</p>
                 </div>
               )}
 

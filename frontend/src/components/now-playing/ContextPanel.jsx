@@ -1,4 +1,5 @@
 import React from 'react'
+import { FileText, ListMusic } from 'lucide-react'
 import { LyricsView } from './LyricsView.jsx'
 import { QueueView } from './QueueView.jsx'
 
@@ -31,8 +32,10 @@ export function ContextPanel({
           aria-selected={activeTab === 'lyrics'}
           className={`np-segmented-tab ${activeTab === 'lyrics' ? 'is-active' : ''}`}
           onClick={() => onChangeTab?.('lyrics')}
+          aria-label="Lyrics"
+          title="Lyrics"
         >
-          Lyrics
+          <FileText size={17} aria-hidden="true" />
         </button>
 
         <button
@@ -41,8 +44,10 @@ export function ContextPanel({
           aria-selected={activeTab === 'queue'}
           className={`np-segmented-tab ${activeTab === 'queue' ? 'is-active' : ''}`}
           onClick={() => onChangeTab?.('queue')}
+          aria-label={`Queue${upNextCount ? `, ${upNextCount} tracks` : ''}`}
+          title="Queue"
         >
-          <span>Queue</span>
+          <ListMusic size={17} aria-hidden="true" />
           {upNextCount > 0 && <span className="np-tab-count">{upNextCount}</span>}
         </button>
       </div>

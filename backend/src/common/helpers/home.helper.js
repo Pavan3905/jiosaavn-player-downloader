@@ -196,13 +196,15 @@ const buildLanguageShelf = async (language, releaseYear, bypassCache) => {
 const buildHomePayload = async (bypassCache = false) => {
     const releaseYear = new Date().getFullYear();
 
+    // Build a useful home feed from any available source. A temporary failure
+    // in the browse modules endpoint should not discard playlist/song results.
     const [browseResult, latestPlaylistsResult, ...languageShelves] = await Promise.all([
-        useFetch({ endpoint: Endpoints.modules, params: {}, bypassCache }),
+        useFetch({ endpoint: Endpoints.modules, params: {}, bypassCache }).catch(() => null),
         useFetch({
             endpoint: Endpoints.search.playlists,
             params: { q: `trending hits ${releaseYear}`, p: 1, n: 15 },
             bypassCache
-        }),
+        }).catch(() => null),
         ...HOME_LANGUAGES.map((lang) => buildLanguageShelf(lang, releaseYear, bypassCache).catch(() => null))
     ]);
 

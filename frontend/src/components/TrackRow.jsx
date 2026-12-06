@@ -162,7 +162,7 @@ export const TrackRow = memo(function TrackRow({
             onDownload(track)
           }}
           disabled={isDownloading}
-          title={isDownloading ? 'Downloading...' : isDownloaded ? 'Saved in session (tap to save again)' : 'Download M4A'}
+          title={isDownloading ? 'Downloading…' : isDownloaded ? 'Downloaded · Download again' : 'Download track'}
           aria-label={`Download ${track.name}`}
         >
           {isDownloading ? <Loader2 size={15} className="spin" /> : isDownloaded ? <Check size={15} /> : <Download size={15} />}

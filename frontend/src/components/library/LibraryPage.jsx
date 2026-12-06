@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react'
-import { Heart, ListMusic, Play, Plus, Search } from 'lucide-react'
+import { Grid2X2, Heart, List, ListMusic, Play, Plus, Search } from 'lucide-react'
 import { FALLBACK_COVER, handleImageError } from '../../utils/helpers.js'
 
 export function LibraryPage({
@@ -12,6 +12,14 @@ export function LibraryPage({
   onCreatePlaylist
 }) {
   const [filter, setFilter] = useState('')
+  const [layout, setLayout] = useState(() => {
+    try { return localStorage.getItem('music:library-layout') === 'list' ? 'list' : 'grid' } catch { return 'grid' }
+  })
+
+  const changeLayout = (next) => {
+    setLayout(next)
+    try { localStorage.setItem('music:library-layout', next) } catch {}
+  }
 
   const filteredPlaylists = useMemo(() => {
     const q = filter.trim().toLowerCase()
@@ -41,6 +49,15 @@ export function LibraryPage({
             />
           </div>
 
+          <div className="library-layout-toggle" role="group" aria-label="Playlist layout">
+            <button type="button" className={layout === 'grid' ? 'is-active' : ''} onClick={() => changeLayout('grid')} aria-label="Grid view" aria-pressed={layout === 'grid'} title="Grid view">
+              <Grid2X2 size={17} />
+            </button>
+            <button type="button" className={layout === 'list' ? 'is-active' : ''} onClick={() => changeLayout('list')} aria-label="List view" aria-pressed={layout === 'list'} title="List view">
+              <List size={18} />
+            </button>
+          </div>
+
           <button type="button" className="library-new-btn" onClick={onCreatePlaylist}>
             <Plus size={16} />
             <span>New playlist</span>
@@ -48,7 +65,7 @@ export function LibraryPage({
         </div>
       </header>
 
-      <div className="library-grid">
+      <div className={`library-grid is-${layout}`}>
         <article className="library-card is-liked-card">
           <button type="button" className="library-card-cover-btn" onClick={onOpenLiked} aria-label="Open Liked Songs">
             <div className="library-card-liked-art">

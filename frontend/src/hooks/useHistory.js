@@ -32,6 +32,7 @@ export function useHistory({ scopeKey = 'guest', audioRef, currentTrack, playbac
     lastPos: 0,
     completed: false,
     lastFlushTs: 0,
+    startedAt: 0,
     context: null
   })
   const contextRef = useRef(playbackContext)
@@ -63,6 +64,7 @@ export function useHistory({ scopeKey = 'guest', audioRef, currentTrack, playbac
       lastPos: Number.isFinite(audio.currentTime) ? audio.currentTime : 0,
       completed: false,
       lastFlushTs: Date.now(),
+      startedAt: Date.now(),
       context: contextRef.current || { contextType: 'queue', contextId: '', contextName: '' }
     }
 
@@ -76,7 +78,7 @@ export function useHistory({ scopeKey = 'guest', audioRef, currentTrack, playbac
 
       if (!s.entryId && !service.isPaused()) {
         const threshold = duration > 0 ? Math.min(30, duration * 0.5) : 30
-        if (s.listenedSeconds >= threshold) {
+        if (forceCompleted || s.listenedSeconds >= threshold) {
           const ctx = s.context || {}
           const created = service.addEntry({
             trackId: currentTrack.id,
@@ -86,7 +88,7 @@ export function useHistory({ scopeKey = 'guest', audioRef, currentTrack, playbac
             albumId: currentTrack.album?.id || null,
             artworkUrl: currentTrack.image || currentTrack.coverImage || '',
             duration,
-            playedAt: new Date().toISOString(),
+            playedAt: new Date(s.startedAt || Date.now()).toISOString(),
             listenedSeconds: s.listenedSeconds,
             completed: forceCompleted || (duration > 0 && curTime >= duration * 0.9),
             contextType: ctx.type || 'queue',
@@ -108,7 +110,7 @@ export function useHistory({ scopeKey = 'guest', audioRef, currentTrack, playbac
         const isDone = forceCompleted || s.completed || (duration > 0 && curTime >= duration * 0.9)
         s.completed = isDone
         const now = Date.now()
-        if (forceFlush || now - s.lastFlushTs >= 2500) {
+        if (forceFlush || now - s.lastFlushTs >= 15_000) {
           s.lastFlushTs = now
           service.updateEntry(
             s.entryId,
@@ -140,16 +142,6 @@ export function useHistory({ scopeKey = 'guest', audioRef, currentTrack, playbac
 
     const onEnded = () => {
       tryRecordOrUpdate(true, true)
-      // Reset session if track loops via repeat-one
-      sessionRef.current = {
-        trackId: currentTrack.id,
-        entryId: '',
-        listenedSeconds: 0,
-        lastPos: 0,
-        completed: false,
-        lastFlushTs: Date.now(),
-        context: contextRef.current || { type: 'queue', id: '', name: '' }
-      }
     }
 
     audio.addEventListener('timeupdate', onTimeUpdate)

@@ -177,7 +177,7 @@ export function OverflowMenu({
                   <Download size={16} />
                 )}
                 <span>
-                  {isDownloading ? 'Downloading…' : isDownloaded ? 'Downloaded (re-download)' : 'Download M4A'}
+                  {isDownloading ? 'Downloading…' : isDownloaded ? 'Downloaded · Download again' : 'Download track'}
                 </span>
               </button>
             )}

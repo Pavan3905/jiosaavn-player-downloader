@@ -436,9 +436,10 @@ export function FullScreenPlayer({
                     type="button"
                     className={`np-dock-btn ${sheetMode === 'lyrics' ? 'is-active' : ''}`}
                     onClick={() => setSheetMode('lyrics')}
+                    aria-label="Lyrics"
+                    title="Lyrics"
                   >
                     <FileText size={18} />
-                    <span>Lyrics</span>
                   </button>
 
                   <button
@@ -446,9 +447,10 @@ export function FullScreenPlayer({
                     type="button"
                     className={`np-dock-btn ${sheetMode === 'queue' ? 'is-active' : ''}`}
                     onClick={() => setSheetMode('queue')}
+                    aria-label={`Queue${upNextCount ? `, ${upNextCount} tracks` : ''}`}
+                    title="Queue"
                   >
                     <ListMusic size={18} />
-                    <span>Queue</span>
                     {upNextCount > 0 && <span className="np-dock-badge">{upNextCount}</span>}
                   </button>
 
@@ -487,7 +489,7 @@ export function FullScreenPlayer({
             isOpen={Boolean(sheetMode)}
             title={sheetMode === 'lyrics' ? 'Lyrics' : 'Queue'}
             allowFullScreen={sheetMode === 'lyrics'}
-            initialSnap="half"
+            initialSnap={sheetMode === 'lyrics' ? 'full' : 'half'}
             onClose={() => setSheetMode(null)}
             restoreFocusRef={sheetRestoreRef}
           >

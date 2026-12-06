@@ -136,7 +136,7 @@ export function usePlaybackSync({ user, player, showToast }) {
   const transferTo = useCallback(async (targetDeviceId) => {
     const current = session?.activeDeviceId === deviceId
       ? {
-          queue: player.queue,
+          queue: player.queue.length ? player.queue : player.currentTrack ? [player.currentTrack] : [],
           currentIndex: player.currentIndex,
           position: player.audioRef.current?.currentTime || 0,
           isPlaying: player.isPlaying,
@@ -146,10 +146,14 @@ export function usePlaybackSync({ user, player, showToast }) {
           deviceName: details.name
         }
       : session
-    if (!current?.currentTrack && !current?.queue?.length) return false
+    const queue = (current?.queue?.length ? current.queue : current?.currentTrack ? [current.currentTrack] : [])
+      .slice(0, 40)
+      .map(toPlaybackTrack)
+      .filter(Boolean)
+    if (!queue.length) return false
     const payload = {
-      queue: (current.queue || []).slice(0, 40).map(toPlaybackTrack).filter(Boolean),
-      currentIndex: Math.max(0, Number(current.currentIndex) || 0),
+      queue,
+      currentIndex: Math.min(queue.length - 1, Math.max(0, Number(current.currentIndex) || 0)),
       position: Math.max(0, session?.activeDeviceId === deviceId ? Number(current.position) || 0 : remotePosition),
       isPlaying: Boolean(current.isPlaying),
       shuffle: Boolean(current.shuffle),
@@ -278,13 +282,20 @@ export function usePlaybackSync({ user, player, showToast }) {
       }
     }
     heartbeat()
-    poll()
-    const pollTimer = setInterval(poll, 3000)
+    let pollTimer
+    const schedulePoll = () => {
+      clearInterval(pollTimer)
+      pollTimer = setInterval(poll, document.visibilityState === 'visible' ? 1200 : 5000)
+      poll()
+    }
+    document.addEventListener('visibilitychange', schedulePoll)
+    schedulePoll()
     const heartbeatTimer = setInterval(heartbeat, 15_000)
     return () => {
       alive = false
       clearInterval(pollTimer)
       clearInterval(heartbeatTimer)
+      document.removeEventListener('visibilitychange', schedulePoll)
     }
   }, [details, deviceId, request, uid])
 
