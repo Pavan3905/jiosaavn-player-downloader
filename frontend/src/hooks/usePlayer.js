@@ -434,6 +434,58 @@ export function usePlayer({ showToast, persistKey = '' }) {
     setCurrentIndex(boundedIndex)
   }, [])
 
+  const restorePlaybackState = useCallback((snapshot = {}) => {
+    const restoredQueue = (Array.isArray(snapshot.queue) ? snapshot.queue : [])
+      .filter((track) => track?.id)
+      .map(toRestorableTrack)
+    const restoredTrack = snapshot.currentTrack?.id
+      ? toRestorableTrack(snapshot.currentTrack)
+      : null
+    let restoredIndex = restoredQueue.length
+      ? Math.max(0, Math.min(restoredQueue.length - 1, Number(snapshot.currentIndex) || 0))
+      : -1
+
+    if (restoredTrack) {
+      const matchingIndex = restoredQueue.findIndex((track) => track.id === restoredTrack.id)
+      if (matchingIndex >= 0) {
+        restoredIndex = matchingIndex
+      } else {
+        restoredQueue.unshift(restoredTrack)
+        restoredIndex = 0
+      }
+    }
+
+    const currentTrack = restoredTrack || restoredQueue[restoredIndex] || null
+    const audio = audioRef.current
+    audio.pause()
+    audio.removeAttribute('src')
+    audio.load()
+    setIsPlaying(false)
+    setIsBuffering(false)
+
+    stateRef.current.queue = restoredQueue
+    stateRef.current.currentIndex = restoredIndex
+    stateRef.current.currentTrack = currentTrack
+    setQueue(restoredQueue)
+    setCurrentIndex(restoredIndex)
+    setCurrentTrack(currentTrack)
+
+    if (typeof snapshot.volume === 'number' && Number.isFinite(snapshot.volume)) {
+      const restoredVolume = Math.max(0, Math.min(1, snapshot.volume))
+      audio.volume = restoredVolume
+      stateRef.current.volume = restoredVolume
+      setVolume(restoredVolume)
+    }
+    if (typeof snapshot.shuffle === 'boolean') {
+      stateRef.current.shuffle = snapshot.shuffle
+      setShuffle(snapshot.shuffle)
+    }
+    if (['none', 'all', 'one'].includes(snapshot.repeat)) {
+      stateRef.current.repeat = snapshot.repeat
+      setRepeat(snapshot.repeat)
+    }
+  }, [])
+
   const clearUpcoming = useCallback(() => {
     setQueue((prev) => {
       const next = stateRef.current.currentIndex < 0 ? [] : prev.slice(0, stateRef.current.currentIndex + 1)
@@ -719,6 +771,7 @@ export function usePlayer({ showToast, persistKey = '' }) {
     removeFromQueue,
     reorderQueue,
     replaceQueue,
+    restorePlaybackState,
     clearUpcoming,
     addToQueue,
     playNextInQueue,

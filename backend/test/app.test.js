@@ -359,6 +359,47 @@ test('library database failures are not misreported as authentication failures',
   assert.equal(res.status, 500)
 })
 
+test('GET /playback returns the account latest track after its active device expires', async () => {
+  const session = {
+    _id: 'test-user',
+    activeDeviceId: '4b8a8aa0-2137-4c48-b21c-a020530e0011',
+    activeUntil: new Date(Date.now() - 1000),
+    currentTrack: { id: 'latest-track', name: 'Latest Song' },
+    queue: [{ id: 'latest-track', name: 'Latest Song' }],
+    currentIndex: 0
+  }
+  const libraryRoutes = createLibraryRoutes({
+    isConfigured: () => true,
+    verifyToken: async () => ({ uid: 'test-user' }),
+    getDatabase: async () => ({
+      collection: (name) => {
+        if (name === 'playback_sessions') {
+          return { findOne: async () => session }
+        }
+        if (name === 'playback_devices') {
+          return {
+            find: () => ({
+              project() { return this },
+              sort() { return this },
+              limit() { return this },
+              toArray: async () => []
+            })
+          }
+        }
+        throw new Error(`Unexpected collection: ${name}`)
+      }
+    })
+  })
+
+  const res = await libraryRoutes.request('/playback', {
+    headers: { Authorization: 'Bearer valid-test-token' }
+  })
+  assert.equal(res.status, 200)
+  const json = await res.json()
+  assert.equal(json.data.session.currentTrack.id, 'latest-track')
+  assert.ok(Date.parse(json.data.session.activeUntil) < Date.now())
+})
+
 test('unhandled API errors are logged and do not expose internal messages', async () => {
   const testApp = new App([]).getApp()
   testApp.get('/test/internal-error', () => {

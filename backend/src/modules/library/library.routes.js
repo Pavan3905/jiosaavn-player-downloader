@@ -222,7 +222,7 @@ export const createLibraryRoutes = ({
             data: {
                 serverTime: now,
                 commandSeq: session?.commandSeq || 0,
-                session: session?.activeUntil?.getTime?.() > now ? session : null,
+                session: session || null,
                 devices,
                 commands
             }

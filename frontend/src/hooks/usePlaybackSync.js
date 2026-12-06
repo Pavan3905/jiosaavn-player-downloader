@@ -68,6 +68,8 @@ export function usePlaybackSync({ user, player, showToast }) {
   const [clock, setClock] = useState(Date.now())
   const [isDevicePickerOpen, setDevicePickerOpen] = useState(false)
   const commandCursorRef = useRef(null)
+  const accountSnapshotTrackIdRef = useRef('')
+  const readyUidRef = useRef('')
   const requestBusyRef = useRef(false)
   const playerRef = useRef(player)
   const remoteActiveRef = useRef(false)
@@ -166,7 +168,16 @@ export function usePlaybackSync({ user, player, showToast }) {
 
   const publishState = useCallback(async () => {
     const currentPlayer = playerRef.current
-    if (!uid || !ready || !currentPlayer.currentTrack || remoteActiveRef.current) return
+    if (!uid || readyUidRef.current !== uid || !ready || !currentPlayer.currentTrack || remoteActiveRef.current) return
+    if (accountSnapshotTrackIdRef.current) {
+      if (currentPlayer.currentTrack.id !== accountSnapshotTrackIdRef.current) {
+        accountSnapshotTrackIdRef.current = ''
+      } else if (!currentPlayer.isPlaying) {
+        return
+      } else {
+        accountSnapshotTrackIdRef.current = ''
+      }
+    }
     try {
       await request('/api/me/playback', {
         method: 'PUT',
@@ -196,8 +207,16 @@ export function usePlaybackSync({ user, player, showToast }) {
       setSession(null)
       setReady(false)
       commandCursorRef.current = null
+      accountSnapshotTrackIdRef.current = ''
+      readyUidRef.current = ''
       return undefined
     }
+    setDevices([])
+    setSession(null)
+    setReady(false)
+    commandCursorRef.current = null
+    accountSnapshotTrackIdRef.current = ''
+    readyUidRef.current = ''
     let alive = true
     const heartbeat = async () => {
       try {
@@ -217,9 +236,40 @@ export function usePlaybackSync({ user, player, showToast }) {
         const data = await request(`/api/me/playback?${query.toString()}`)
         if (!alive) return
         const nextSession = data.session || null
+        const serverTime = Number(data.serverTime) || Date.now()
+        const activeUntil = Date.parse(nextSession?.activeUntil || '')
+        const activeSession = Number.isFinite(activeUntil) && activeUntil > serverTime
+        const activeOnAnotherDevice = Boolean(activeSession &&
+          nextSession?.activeDeviceId &&
+          nextSession.activeDeviceId !== deviceId)
+        const activeOnThisDevice = activeSession && nextSession?.activeDeviceId === deviceId
+        const snapshotQueue = (nextSession?.queue || []).map(toPlaybackTrack).filter(Boolean)
+        const snapshotTrack = toPlaybackTrack(nextSession?.currentTrack) ||
+          snapshotQueue[nextSession?.currentIndex] ||
+          null
+        if (snapshotTrack && !activeOnAnotherDevice) {
+          if (!activeOnThisDevice) accountSnapshotTrackIdRef.current = snapshotTrack.id
+          const currentPlayer = playerRef.current
+          if (
+            !currentPlayer.isPlaying &&
+            !currentPlayer.isBuffering &&
+            currentPlayer.currentTrack?.id !== snapshotTrack.id
+          ) {
+            currentPlayer.restorePlaybackState({
+              queue: snapshotQueue,
+              currentIndex: nextSession.currentIndex,
+              currentTrack: snapshotTrack,
+              volume: nextSession.volume,
+              shuffle: nextSession.shuffle,
+              repeat: nextSession.repeat
+            })
+          }
+        } else {
+          accountSnapshotTrackIdRef.current = ''
+        }
         setSession(nextSession)
         setDevices(data.devices || [])
-        setClock(data.serverTime || Date.now())
+        setClock(serverTime)
         if (commandCursorRef.current === null) {
           const latestSeq = Number(data.commandSeq) || 0
           const hasPendingTransfer = nextSession?.pendingTransferDeviceId === deviceId
@@ -274,9 +324,12 @@ export function usePlaybackSync({ user, player, showToast }) {
             }
           }
         }
+        readyUidRef.current = uid
         setReady(true)
       } catch {
-        if (alive) setReady(true)
+        if (alive) {
+          setReady(true)
+        }
       } finally {
         requestBusyRef.current = false
       }
