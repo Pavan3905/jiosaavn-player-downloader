@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import app, { App } from '../src/app.js'
 import { createLibraryRoutes } from '../src/modules/library/library.routes.js'
 import { rankSongs, pickTopResult, getReleaseTimestamp } from '../src/modules/search/helpers/search-rank.helper.js'
-import { pickBestLrclibMatch } from '../src/modules/songs/services/song.service.js'
+import { SongService, pickBestLrclibMatch } from '../src/modules/songs/services/song.service.js'
+import { createSongPayload } from '../src/modules/songs/helpers/song.helper.js'
 import { sanitizeHomeText, dedupeFeedItems } from '../src/common/helpers/home.helper.js'
-import { parseLrcLyrics, normalizeTrack, getAudioCandidates, decodeHtmlEntities, dedupeMediaItems } from '../../frontend/src/utils/helpers.js'
+import { parseLrcLyrics, normalizeTrack, getAudioCandidates, decodeHtmlEntities, dedupeMediaItems, fetchLyricsCached } from '../../frontend/src/utils/helpers.js'
 import { tagMp4 } from '../../frontend/src/utils/audioTagger.js'
 import { TrackSnapshotSchema } from '../src/modules/library/library.routes.js'
 
@@ -157,6 +158,103 @@ test('pickBestLrclibMatch rejects wrong-duration songs and picks closest synced 
 
   const none = pickBestLrclibMatch([{ duration: 80, syncedLyrics: '[00:01.00]Mismatch' }], 240)
   assert.equal(none, null)
+})
+
+test('createSongPayload accepts common JioSaavn lyrics flag representations', () => {
+  const song = (hasLyrics) => createSongPayload({
+    id: 'song-1',
+    title: 'Test Song',
+    type: 'song',
+    image: '',
+    more_info: {
+      has_lyrics: hasLyrics,
+      artistMap: { primary_artists: [], featured_artists: [], artists: [] }
+    }
+  })
+
+  for (const flag of ['true', '1', true, 1]) {
+    assert.equal(song(flag).hasLyrics, true)
+  }
+  for (const flag of ['false', '0', false, 0, undefined]) {
+    assert.equal(song(flag).hasLyrics, false)
+  }
+})
+
+test('SongService requests JioSaavn lyrics when its flag is represented as "1"', async () => {
+  const originalFetch = globalThis.fetch
+  const calls = []
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input))
+    calls.push(url)
+    if (url.hostname === 'www.jiosaavn.com') {
+      if (url.searchParams.get('__call') === 'song.getDetails') {
+        return new Response(JSON.stringify({
+          songs: [{
+            id: 'song-lyrics-flag-test',
+            title: 'Test Song',
+            type: 'song',
+            image: '',
+            more_info: {
+              has_lyrics: '1',
+              lyrics_id: 'lyrics-id-test',
+              duration: '180',
+              artistMap: { primary_artists: [], featured_artists: [], artists: [] }
+            }
+          }]
+        }), { status: 200 })
+      }
+      if (url.searchParams.get('__call') === 'lyrics.getLyrics') {
+        return new Response(JSON.stringify({
+          lyrics: 'JioSaavn lyrics',
+          lyrics_copyright: 'Test copyright'
+        }), { status: 200 })
+      }
+    }
+    if (url.hostname === 'lrclib.net') {
+      return new Response('', { status: 404 })
+    }
+    throw new Error(`Unexpected lyrics request: ${url}`)
+  }
+
+  try {
+    const lyrics = await new SongService().getLyricsBySongId('song-lyrics-flag-test')
+    assert.equal(lyrics.lyrics, 'JioSaavn lyrics')
+    assert.ok(calls.some((url) => url.searchParams.get('__call') === 'lyrics.getLyrics'))
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('fetchLyricsCached falls back to LRCLIB when the backend lyrics route fails', async () => {
+  const originalFetch = globalThis.fetch
+  const requests = []
+  globalThis.fetch = async (input, options = {}) => {
+    const url = String(input)
+    requests.push({ url, options })
+    if (url.startsWith('/api/songs/')) {
+      return new Response('lyrics service unavailable', { status: 503 })
+    }
+    if (url.startsWith('https://lrclib.net/api/get?')) {
+      return new Response(JSON.stringify({
+        syncedLyrics: '[00:01.00]Fallback lyric line'
+      }), { status: 200 })
+    }
+    throw new Error(`Unexpected lyrics request: ${url}`)
+  }
+
+  try {
+    const lyrics = await fetchLyricsCached('mobile-lyrics-fallback-test', {
+      name: 'Fallback Song',
+      artist: 'Fallback Artist',
+      album: { name: 'Fallback Album' },
+      duration: 180
+    })
+    assert.equal(lyrics.lines[0].text, 'Fallback lyric line')
+    assert.match(requests[1].url, /^https:\/\/lrclib\.net\/api\/get\?/)
+    assert.match(requests[1].options.headers['X-User-Agent'], /github\.com\/Pavan3905\/jiosaavn-player-downloader/)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
 
 test('tagMp4 rejects invalid container and embeds metadata into valid moov container', () => {

@@ -32,6 +32,19 @@ export function LyricsView({ track, audioRef, active = true, onSeek, onCopyLyric
   const lastCenteredIdxRef = useRef(-1)
 
   const trackId = track?.id || ''
+  const lyricsTrack = useMemo(() => ({
+    name: track?.name || '',
+    artist: track?.artist || '',
+    duration: track?.duration,
+    album: { name: track?.album?.name || '' },
+    artists: { primary: [{ name: track?.artists?.primary?.[0]?.name || '' }] }
+  }), [
+    track?.name,
+    track?.artist,
+    track?.duration,
+    track?.album?.name,
+    track?.artists?.primary?.[0]?.name
+  ])
 
   useEffect(() => {
     setCopied(false)
@@ -49,7 +62,7 @@ export function LyricsView({ track, audioRef, active = true, onSeek, onCopyLyric
     let cancelled = false
     setStatus('loading')
 
-    fetchLyricsCached(trackId)
+    fetchLyricsCached(trackId, lyricsTrack)
       .then((res) => {
         if (cancelled) return
         if (!res || !Array.isArray(res.lines) || res.lines.length === 0) {
@@ -69,7 +82,7 @@ export function LyricsView({ track, audioRef, active = true, onSeek, onCopyLyric
     return () => {
       cancelled = true
     }
-  }, [trackId, retryToken])
+  }, [lyricsTrack, trackId, retryToken])
 
   useEffect(() => {
     return () => {

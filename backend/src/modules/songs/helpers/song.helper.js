@@ -3,6 +3,9 @@ import { createArtistMapPayload } from '../../artists/helpers/index.js';
 import { extractDateFromImage } from '../../search/helpers/search-rank.helper.js';
 
 const safeMapArtists = (list) => Array.isArray(list) ? list.map(createArtistMapPayload) : [];
+const hasLyrics = (value) => value === true
+    || value === 1
+    || (typeof value === 'string' && ['true', '1'].includes(value.trim().toLowerCase()));
 
 export const createSongPayload = (song) => ({
     id: song.id,
@@ -15,7 +18,7 @@ export const createSongPayload = (song) => ({
     explicitContent: song.explicit_content === '1',
     playCount: song.play_count ? Number(song.play_count) : null,
     language: song.language,
-    hasLyrics: song.more_info?.has_lyrics === 'true',
+    hasLyrics: hasLyrics(song.more_info?.has_lyrics),
     lyricsId: song.more_info?.lyrics_id || null,
     url: song.perma_url,
     copyright: song.more_info?.copyright_text || null,

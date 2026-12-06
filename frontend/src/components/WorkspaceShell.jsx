@@ -310,6 +310,8 @@ export default function WorkspaceShell({
       appType: type,
       appLang: lang
     }
+    delete nextState.appCollection
+    delete nextState.fullPlayer
     if (push) window.history.pushState(nextState, '', url.toString())
     else window.history.replaceState(nextState, '', url.toString())
   }, [route, searchQuery, searchType, homeLang])
@@ -905,26 +907,74 @@ export default function WorkspaceShell({
 
   useEffect(() => {
     const onPop = (e) => {
-      setIsFullScreen(false)
+      const state = e.state || {}
+      setIsFullScreen(Boolean(state.fullPlayer))
       collectionReqRef.current += 1
-      const col = e.state?.appCollection
-      if (col) return openCollection(col.id, col.type, { fromHistory: true })
-      setActiveCollection(null)
-      setTracks([])
-      const nextRoute = parseRouteFromPath(window.location.pathname, new URLSearchParams(window.location.search))
+      abortRef.current?.abort()
+      const col = state.appCollection
+      if (col && (activeCollection?.id !== col.id || activeCollection?.type !== col.type)) {
+        openCollection(col.id, col.type, { fromHistory: true })
+        return
+      }
+
+      const params = new URLSearchParams(window.location.search)
+      const nextRoute = parseRouteFromPath(window.location.pathname, params)
+      const query = nextRoute === 'search' ? params.get('q') || '' : ''
+      const type = VALID_TYPES.has(params.get('type')) ? params.get('type') : 'all'
+      const lang = HOME_LANGS.find((item) =>
+        item.toLowerCase() === String(state.appLang || params.get('lang') || '').toLowerCase()
+      ) || resolveInitialLang(params)
+
+      if (!col) {
+        setActiveCollection(null)
+        setTracks([])
+        setCards([])
+      }
       setRoute(nextRoute)
+      setSearchInput(query)
+      setSearchQuery(query)
+      setSearchType(type)
+      setHomeLang(lang)
       setIsLoading(false)
-      requestAnimationFrame(() => window.scrollTo(0, Number(e.state?.appScrollY) || 0))
+      if (query) {
+        runSearch(query, 0, false, type)
+      } else if (!col) {
+        setOverview(null)
+        setTotalResults(0)
+        setHasMore(false)
+        setIsSearching(false)
+        setLoadError('')
+      }
+      requestAnimationFrame(() => window.scrollTo(0, Number(state.appScrollY) || 0))
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
-  }, [openCollection])
+  }, [activeCollection, openCollection, runSearch])
 
   useEffect(() => {
     if (route === 'home') fetchHome(false)
   }, [fetchHome, route])
 
   const navigateRoute = useCallback((nextRoute, { focusSearch = false } = {}) => {
+    const currentRoute = parseRouteFromPath(
+      window.location.pathname,
+      new URLSearchParams(window.location.search)
+    )
+    const hasCollection = Boolean(window.history.state?.appCollection)
+    if (currentRoute === nextRoute && !hasCollection) {
+      if (nextRoute === 'home') window.scrollTo({ top: 0, behavior: 'smooth' })
+      if (nextRoute === 'search' && focusSearch) {
+        requestAnimationFrame(() => {
+          const input = window.matchMedia('(max-width: 767px)').matches
+            ? mobileSearchInputRef.current
+            : searchInputRef.current
+          input?.focus()
+        })
+      }
+      return
+    }
+
+    const push = currentRoute !== nextRoute || hasCollection
     setActiveCollection(null)
     setTracks([])
     setCards([])
@@ -934,13 +984,13 @@ export default function WorkspaceShell({
       setSearchQuery('')
       setOverview(null)
       setRoute('home')
-      syncUrl({ nextRoute: 'home', q: '', push: true })
+      syncUrl({ nextRoute: 'home', q: '', push })
       window.scrollTo({ top: 0, behavior: 'smooth' })
       return
     }
     if (nextRoute === 'search') {
       setRoute('search')
-      syncUrl({ nextRoute: 'search', push: true })
+      syncUrl({ nextRoute: 'search', push })
       if (focusSearch) {
         requestAnimationFrame(() => {
           const input = window.matchMedia('(max-width: 767px)').matches
@@ -953,7 +1003,7 @@ export default function WorkspaceShell({
     }
     if (nextRoute === 'library' || nextRoute === 'history') {
       setRoute(nextRoute)
-      syncUrl({ nextRoute, push: true })
+      syncUrl({ nextRoute, push })
       window.scrollTo({ top: 0, behavior: 'instant' })
     }
   }, [syncUrl])

@@ -18,6 +18,25 @@ const cleanTitleForLyrics = (title = '') =>
         .replace(/\s*-\s*(?:From|Remix|Single|Acoustic|Live).*$/i, '')
         .trim();
 
+const LRCLIB_USER_AGENT = 'jiosaavn-player-downloader/1.0 (https://github.com/Pavan3905/jiosaavn-player-downloader)';
+let lrclibRetryAt = 0;
+
+const deferLrclibRequests = (response) => {
+    if (response.status !== 429 && response.status !== 503) return false;
+    const retryAfter = response.headers.get('retry-after');
+    const seconds = Number(retryAfter);
+    const retryTimestamp = Number.isFinite(seconds) && seconds > 0
+        ? Date.now() + seconds * 1000
+        : Date.parse(retryAfter || '');
+    lrclibRetryAt = Math.max(
+        lrclibRetryAt,
+        Number.isFinite(retryTimestamp) && retryTimestamp > Date.now()
+            ? retryTimestamp
+            : Date.now() + (response.status === 429 ? 60_000 : 1000)
+    );
+    return true;
+};
+
 export const pickBestLrclibMatch = (list, targetDuration = 0) => {
     if (!Array.isArray(list) || !list.length) return null;
     const valid = list.filter((item) => {
@@ -42,6 +61,8 @@ export const pickBestLrclibMatch = (list, targetDuration = 0) => {
 };
 
 const fetchLrclibLyrics = async (song) => {
+    if (Date.now() < lrclibRetryAt) return null;
+
     const rawTitle = decodeHtmlText(song?.name || '');
     const cleanedTitle = cleanTitleForLyrics(rawTitle);
     const primaryArtist = decodeHtmlText(song?.artists?.primary?.[0]?.name || '');
@@ -49,7 +70,7 @@ const fetchLrclibLyrics = async (song) => {
     const duration = Number(song?.duration) || 0;
 
     const tryGet = async (trackName, artistName) => {
-        if (!trackName || !artistName) return null;
+        if (Date.now() < lrclibRetryAt || !trackName || !artistName) return null;
         const url = new URL('https://lrclib.net/api/get');
         url.searchParams.set('track_name', trackName);
         url.searchParams.set('artist_name', artistName);
@@ -57,9 +78,10 @@ const fetchLrclibLyrics = async (song) => {
         if (duration > 0) url.searchParams.set('duration', String(duration));
         try {
             const res = await fetch(url.toString(), {
-                headers: { 'User-Agent': 'MusicPlayer/1.0' },
+                headers: { 'User-Agent': LRCLIB_USER_AGENT },
                 signal: AbortSignal.timeout(4500)
             });
+            if (deferLrclibRequests(res)) return null;
             if (!res.ok) return null;
             const json = await res.json();
             if (json?.syncedLyrics || json?.plainLyrics) return json;
@@ -69,14 +91,18 @@ const fetchLrclibLyrics = async (song) => {
         }
     };
 
-    const trySearch = async (q) => {
-        if (!q) return null;
+    const trySearch = async (trackName, artistName) => {
+        if (Date.now() < lrclibRetryAt || !trackName) return null;
         try {
-            const url = `https://lrclib.net/api/search?q=${encodeURIComponent(q)}`;
-            const res = await fetch(url, {
-                headers: { 'User-Agent': 'MusicPlayer/1.0' },
+            const url = new URL('https://lrclib.net/api/search');
+            url.searchParams.set('track_name', trackName);
+            if (artistName) url.searchParams.set('artist_name', artistName);
+            if (albumName && albumName !== 'Single') url.searchParams.set('album_name', albumName);
+            const res = await fetch(url.toString(), {
+                headers: { 'User-Agent': LRCLIB_USER_AGENT },
                 signal: AbortSignal.timeout(4500)
             });
+            if (deferLrclibRequests(res)) return null;
             if (!res.ok) return null;
             const list = await res.json();
             return pickBestLrclibMatch(list, duration);
@@ -87,12 +113,7 @@ const fetchLrclibLyrics = async (song) => {
 
     const titleCandidate = cleanedTitle || rawTitle;
     let match = await tryGet(titleCandidate, primaryArtist);
-    if (!match && primaryArtist) {
-        match = await trySearch(`${titleCandidate} ${primaryArtist}`.trim());
-    }
-    if (!match) {
-        match = await trySearch(titleCandidate);
-    }
+    if (!match) match = await trySearch(titleCandidate, primaryArtist);
     if (!match) return null;
 
     return {
@@ -132,7 +153,7 @@ export class SongService {
 
         const [lrclibResult, saavnResult] = await Promise.all([
             fetchLrclibLyrics(song),
-            song.hasLyrics
+            song.hasLyrics || song.lyricsId
                 ? useFetch({
                     endpoint: Endpoints.songs.lyrics,
                     params: { lyrics_id: song.lyricsId || song.id }

@@ -35,7 +35,7 @@ export const SongAPIResponseModel = z.object({
             reason: z.string()
         }),
         cache_state: z.string(),
-        has_lyrics: z.string(),
+        has_lyrics: z.union([z.string(), z.boolean(), z.number()]),
         lyrics_snippet: z.string(),
         starred: z.string(),
         copyright_text: z.string(),

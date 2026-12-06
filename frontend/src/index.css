@@ -4854,12 +4854,10 @@ input, select, textarea { font-size: 16px; }
 }
 
 @media (max-width: 767px) {
-  .shell-root, .shell-root.is-sidebar-collapsed { grid-template-columns: 1fr; }
   .shell-main-pane { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
   .shell-root.has-player .shell-main-pane { padding-bottom: calc(136px + env(safe-area-inset-bottom, 0px)); }
   .shell-topbar { height: calc(56px + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px); }
   .topbar-inner { height: 56px; padding-inline: 16px; }
-  .container { padding: 16px 16px 32px; }
   .mobile-tab-bar {
     height: calc(56px + env(safe-area-inset-bottom, 0px));
     padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
@@ -4893,7 +4891,6 @@ input, select, textarea { font-size: 16px; }
   .history-filter-pill { height: 44px; }
   .history-row { min-height: 64px; }
   .history-header-btn, .history-mobile-search-btn { min-height: 44px; }
-  .auth-input-wrap input { font-size: 16px; }
   .np-sheet-handle-zone { min-height: 44px; }
   .np-menu-item { min-height: 56px; }
   .np-overflow-layer.is-sheet .np-menu-item { min-height: 56px; }
@@ -5309,7 +5306,6 @@ input, select, textarea { font-size: 16px; }
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 4px;
   }
-  .player-bar-left { gap: 8px; }
   .player-bar-cover { width: 40px; height: 40px; border-radius: 8px; }
   .player-bar-meta { gap: 1px; }
   .player-bar-title { font-size: 13px; }
@@ -5409,11 +5405,13 @@ input, select, textarea { font-size: 16px; }
 
   .home-refresh-pill { width: 40px; height: 40px; flex-basis: 40px; }
   .lang-chip { height: 40px; padding-inline: 14px; font-size: 13px; }
-  .hero-grid { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px; }
-  .hero-cover-btn { width: min(44vw, 164px); }
-  .hero-content { width: 100%; }
-  .hero-title-btn { font-size: clamp(18px, 5.4vw, 22px); }
-  .hero-play-btn { height: 42px; padding-inline: 16px; font-size: 14px; }
+  .hero-grid { grid-template-columns: minmax(88px, 36%) minmax(0, 1fr); align-items: center; gap: 12px; }
+  .hero-cover-btn { width: 100%; border-radius: 12px; box-shadow: none; }
+  .hero-content { width: 100%; gap: 6px; }
+  .hero-title-btn { font-size: clamp(16px, 4.5vw, 19px); line-height: 1.2; }
+  .hero-meta { font-size: 12px; }
+  .hero-actions { width: 100%; margin-top: 6px; }
+  .hero-play-btn { width: 100%; flex: 1; height: 40px; justify-content: center; padding-inline: 12px; font-size: 14px; }
   .qa-grid { align-items: start; gap: 14px 12px; }
   .qa-card {
     height: auto;
@@ -5438,7 +5436,6 @@ input, select, textarea { font-size: 16px; }
 }
 
 @media (max-width: 767px) {
-  .mobile-tab-bar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .mobile-tab-btn {
     display: grid;
     grid-template-rows: 21px 14px;

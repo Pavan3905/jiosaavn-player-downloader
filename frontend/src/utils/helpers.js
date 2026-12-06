@@ -292,6 +292,109 @@ const collectionCache = new Map()
 const pendingCollections = new Map()
 const lyricsCache = new Map()
 const MAX_LYRICS_CACHE_SIZE = 200
+const LRCLIB_API = 'https://lrclib.net/api'
+const LRCLIB_CLIENT = 'jiosaavn-player-downloader/1.0 (https://github.com/Pavan3905/jiosaavn-player-downloader)'
+const LRCLIB_TIMEOUT_MS = 6000
+let lrclibRetryAt = 0
+
+function cacheLyrics(trackId, result) {
+  lyricsCache.set(trackId, result)
+  if (lyricsCache.size > MAX_LYRICS_CACHE_SIZE) {
+    lyricsCache.delete(lyricsCache.keys().next().value)
+  }
+  return result
+}
+
+function toLyricsResult(raw, copyright = 'Lyrics powered by LRCLIB') {
+  if (!raw) return null
+  return {
+    raw,
+    copyright,
+    ...parseLrcLyrics(raw)
+  }
+}
+
+function deferLrclibRequests(response) {
+  if (response.status !== 429 && response.status !== 503) return false
+  const retryAfter = response.headers.get('Retry-After')
+  const seconds = Number(retryAfter)
+  const retryTimestamp = Number.isFinite(seconds) && seconds > 0
+    ? Date.now() + seconds * 1000
+    : Date.parse(retryAfter || '')
+  lrclibRetryAt = Math.max(
+    lrclibRetryAt,
+    Number.isFinite(retryTimestamp) && retryTimestamp > Date.now()
+      ? retryTimestamp
+      : Date.now() + (response.status === 429 ? 60_000 : 1000)
+  )
+  return true
+}
+
+async function fetchLrclibJson(url) {
+  if (Date.now() < lrclibRetryAt) {
+    throw new Error('Lyrics provider is temporarily rate limited')
+  }
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), LRCLIB_TIMEOUT_MS)
+  try {
+    const response = await fetch(url, {
+      headers: {
+        Accept: 'application/json',
+        'X-User-Agent': LRCLIB_CLIENT
+      },
+      signal: controller.signal
+    })
+    if (deferLrclibRequests(response)) {
+      throw new Error('Lyrics provider is temporarily rate limited')
+    }
+    if (response.status === 404) return null
+    if (!response.ok) throw new Error(`Lyrics provider request failed (${response.status})`)
+    return await response.json()
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+function pickClientLrclibMatch(list, duration) {
+  if (!Array.isArray(list)) return null
+  const valid = list.filter((item) => {
+    if (!item?.syncedLyrics && !item?.plainLyrics) return false
+    const itemDuration = Number(item.duration)
+    return !duration || !itemDuration || Math.abs(itemDuration - duration) <= 15
+  })
+  return [...valid].sort((a, b) => {
+    const syncedDiff = Number(Boolean(b.syncedLyrics)) - Number(Boolean(a.syncedLyrics))
+    if (syncedDiff !== 0) return syncedDiff
+    if (!duration) return 0
+    return Math.abs((Number(a.duration) || duration) - duration)
+      - Math.abs((Number(b.duration) || duration) - duration)
+  })[0] || null
+}
+
+async function fetchLrclibFallback(track) {
+  const title = String(track?.name || '').trim()
+  const artist = String(track?.artists?.primary?.[0]?.name || track?.artist || '').trim()
+  if (!title || !artist) return null
+  const duration = Number(track.duration) || 0
+  const album = String(track.album?.name || '').trim()
+
+  const exactUrl = new URL(`${LRCLIB_API}/get`)
+  exactUrl.searchParams.set('track_name', title)
+  exactUrl.searchParams.set('artist_name', artist)
+  if (album && album !== 'Single') exactUrl.searchParams.set('album_name', album)
+  if (duration > 0) exactUrl.searchParams.set('duration', String(duration))
+
+  const exact = await fetchLrclibJson(exactUrl.toString())
+  const exactLyrics = exact?.syncedLyrics || exact?.plainLyrics
+  if (exactLyrics) return toLyricsResult(exactLyrics)
+
+  const searchUrl = new URL(`${LRCLIB_API}/search`)
+  searchUrl.searchParams.set('track_name', title)
+  searchUrl.searchParams.set('artist_name', artist)
+  if (album && album !== 'Single') searchUrl.searchParams.set('album_name', album)
+  const match = pickClientLrclibMatch(await fetchLrclibJson(searchUrl.toString()), duration)
+  return match ? toLyricsResult(match.syncedLyrics || match.plainLyrics) : null
+}
 
 export async function fetchCollectionCached(id, type = 'playlists') {
   if (!id) throw new Error('Missing collection ID')
@@ -335,7 +438,7 @@ export function prefetchCollection(id, type = 'playlists') {
   fetchCollectionCached(id, type).catch(() => {})
 }
 
-export async function fetchLyricsCached(trackId) {
+export async function fetchLyricsCached(trackId, track = null) {
   if (!trackId) return null
   if (lyricsCache.has(trackId)) {
     const cached = lyricsCache.get(trackId)
@@ -344,19 +447,23 @@ export async function fetchLyricsCached(trackId) {
     return cached
   }
 
-  const res = await fetch(apiUrl(`/api/songs/${encodeURIComponent(trackId)}/lyrics`))
-  if (!res.ok) return null
-  const json = await res.json()
-  const raw = (json.data && (json.data.lyrics || json.data.lyrics_text)) || ''
-  if (!raw) return null
-  const result = {
-    raw,
-    copyright: json.data?.lyrics_copyright || '',
-    ...parseLrcLyrics(raw)
+  let backendError = null
+  try {
+    const res = await fetch(apiUrl(`/api/songs/${encodeURIComponent(trackId)}/lyrics`))
+    if (res.ok) {
+      const json = await res.json()
+      const raw = (json.data && (json.data.lyrics || json.data.lyrics_text)) || ''
+      const result = toLyricsResult(raw, json.data?.lyrics_copyright || '')
+      if (result) return cacheLyrics(trackId, result)
+    } else if (res.status !== 404) {
+      backendError = new Error(`Lyrics service failed (${res.status})`)
+    }
+  } catch (error) {
+    backendError = error
   }
-  lyricsCache.set(trackId, result)
-  if (lyricsCache.size > MAX_LYRICS_CACHE_SIZE) {
-    lyricsCache.delete(lyricsCache.keys().next().value)
-  }
-  return result
+
+  const fallback = await fetchLrclibFallback(track)
+  if (fallback) return cacheLyrics(trackId, fallback)
+  if (backendError) throw backendError
+  return null
 }

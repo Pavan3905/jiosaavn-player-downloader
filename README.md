@@ -6,7 +6,7 @@ Minimal ASMR / Material 3 music player and M4A downloader with synced lyrics, em
 
 ## Architecture
 
-- **Backend (`/backend`)**: Node.js ES Modules Hono API with OpenAPI docs (`/docs`, `/swagger`), HTTP `206` byte-range streaming proxy (`/api/stream`), download proxy (`/api/download`), cached `/api/home` feed, intelligent `/api/search/overview` ranking, synced lyrics fallback, and Firebase-authenticated MongoDB library endpoints (`/api/me/*`).
+- **Backend (`/backend`)**: Node.js ES Modules Hono API with OpenAPI docs (`/docs`, `/swagger`), HTTP `206` byte-range streaming proxy (`/api/stream`), download proxy (`/api/download`), cached `/api/home` feed, intelligent `/api/search/overview` ranking, LRCLIB/JioSaavn lyrics lookup, and Firebase-authenticated MongoDB library endpoints (`/api/me/*`). The player can query LRCLIB directly if its backend lyrics request fails.
 - **Frontend (`/frontend`)**: React + Vite SPA/PWA featuring monochrome light/dark theming, minimalist landing & responsive auth flow (Firebase Google + Email/Password + password reset), personal Liked Songs & custom playlists, local Listening History, synced lyrics, worker-based MP4 tagging (`.m4a` + embedded cover art + LRC lyrics), and `MediaSession` controls.
 - **Deployment (`vercel.json`)**: Configured as a Vercel Services app, routing `/api/*`, `/docs`, and `/swagger` to the backend and other paths to the Vite frontend.
 

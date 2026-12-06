@@ -27,6 +27,5 @@ export const Endpoints = {
         id: 'playlist.getDetails',
         link: 'webapi.get'
     },
-    modules: 'content.getBrowseModules',
-    trending: 'content.getTrending'
+    modules: 'content.getBrowseModules'
 };
