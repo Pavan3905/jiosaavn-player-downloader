@@ -384,7 +384,12 @@ async function fetchLrclibFallback(track) {
   if (album && album !== 'Single') exactUrl.searchParams.set('album_name', album)
   if (duration > 0) exactUrl.searchParams.set('duration', String(duration))
 
-  const exact = await fetchLrclibJson(exactUrl.toString())
+  let exact = null
+  try {
+    exact = await fetchLrclibJson(exactUrl.toString())
+  } catch (error) {
+    if (Date.now() < lrclibRetryAt) throw error
+  }
   const exactLyrics = exact?.syncedLyrics || exact?.plainLyrics
   if (exactLyrics) return toLyricsResult(exactLyrics)
 

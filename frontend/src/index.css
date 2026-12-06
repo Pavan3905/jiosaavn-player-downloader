@@ -2091,6 +2091,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   z-index: 2;
   width: 100%;
   max-width: 1400px;
+  height: 100vh;
   height: 100dvh;
   margin: 0 auto;
   padding: max(12px, env(safe-area-inset-top, 0px)) clamp(20px, 3.4vw, 48px) max(16px, env(safe-area-inset-bottom, 0px));
@@ -2700,7 +2701,11 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 }
 .np-lyrics-scroll {
   height: 100%;
+  min-height: 0;
+  flex: 1 1 auto;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   scrollbar-width: none;
   -ms-overflow-style: none;
   display: flex;
@@ -3013,6 +3018,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 }
 .np-bottom-sheet {
   width: min(100%, 600px);
+  height: min(64vh, 560px);
   height: min(64dvh, 560px);
   border-radius: 24px 24px 0 0;
   background: var(--np-sheet-bg);
@@ -3026,6 +3032,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 }
 .np-bottom-sheet.snap-full {
   width: 100%;
+  height: 100vh;
   height: 100dvh;
   border-radius: 0;
   padding-top: env(safe-area-inset-top, 0px);
@@ -3062,6 +3069,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   padding: 12px 16px 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 /* Overflow Popover / Mobile Sheet */
@@ -5243,20 +5251,26 @@ input, select, textarea { font-size: 16px; }
 
 /* Compact, phone-first workspace layout */
 @media (max-width: 767px) {
-  .shell-topbar { height: calc(54px + env(safe-area-inset-top, 0px)); }
-  .topbar-inner { height: 54px; padding-inline: 16px; }
-  .topbar-mobile-title { font-size: 15px; font-weight: 650; }
-  .topbar-icon-btn { width: 40px; height: 40px; }
+  .shell-topbar {
+    height: calc(60px + env(safe-area-inset-top, 0px));
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .topbar-inner { height: 60px; padding-inline: 16px; }
+  .topbar-mobile-title { font-size: 17px; font-weight: 650; }
+  .topbar-icon-btn { width: 44px; height: 44px; }
+  .avatar-trigger-btn { width: 44px; height: 44px; }
 
-  .shell-main-pane { padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px)); }
-  .shell-root.has-player .shell-main-pane { padding-bottom: calc(128px + env(safe-area-inset-bottom, 0px)); }
+  .shell-main-pane { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+  .shell-root.has-player .shell-main-pane { padding-bottom: calc(148px + env(safe-area-inset-bottom, 0px)); }
+  .toast-msg { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+  .shell-root.has-player .toast-msg { bottom: calc(148px + env(safe-area-inset-bottom, 0px)); }
   .container { padding: 12px 16px 28px; }
   .home-canvas { gap: 18px; }
   .home-top-strip { flex-direction: row; align-items: center; gap: 8px; }
   .home-filter-row { width: 100%; gap: 8px; }
   .lang-chips-wrap { flex: 1; overflow: hidden; }
   .lang-chips-rail { gap: 6px; padding: 1px 0; }
-  .lang-chip { height: 34px; padding-inline: 13px; font-size: 12px; }
+  .lang-chip { flex-basis: 92px; width: 92px; height: 34px; padding-inline: 8px; font-size: 12px; }
   .home-refresh-pill { width: 36px; height: 36px; flex: 0 0 36px; }
 
   .home-sections-flow { gap: 24px; }
@@ -5299,27 +5313,27 @@ input, select, textarea { font-size: 16px; }
   .player-bar {
     left: 8px;
     right: 8px;
-    bottom: calc(56px + env(safe-area-inset-bottom, 0px));
-    height: 60px;
-    padding: 0 10px;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    height: 64px;
+    padding: 0 12px;
     border-radius: 14px;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 4px;
+    gap: 8px;
   }
-  .player-bar-cover { width: 40px; height: 40px; border-radius: 8px; }
-  .player-bar-meta { gap: 1px; }
-  .player-bar-title { font-size: 13px; }
-  .player-bar-artist { font-size: 11px; }
+  .player-bar-cover { width: 44px; height: 44px; border-radius: 8px; }
+  .player-bar-meta { gap: 2px; }
+  .player-bar-title { min-height: 21px; font-size: 14px; }
+  .player-bar-artist { min-height: 19px; font-size: 12px; }
   .mini-player-actions { gap: 0; }
-  .mini-player-actions button { width: 38px; height: 40px; }
+  .mini-player-actions button { width: 44px; height: 44px; }
 
   .mobile-tab-bar {
-    height: calc(56px + env(safe-area-inset-bottom, 0px));
-    padding: 3px 12px calc(3px + env(safe-area-inset-bottom, 0px));
+    height: calc(68px + env(safe-area-inset-bottom, 0px));
+    padding: 6px 12px calc(6px + env(safe-area-inset-bottom, 0px));
   }
-  .mobile-tab-btn { height: 46px; min-height: 46px; border-radius: 12px; gap: 3px; }
-  .mobile-tab-btn svg { width: 19px; height: 19px; }
-  .mobile-tab-btn span { font-size: 11px; }
+  .mobile-tab-btn { height: 52px; min-height: 52px; border-radius: 14px; gap: 4px; }
+  .mobile-tab-btn svg { width: 22px; height: 22px; }
+  .mobile-tab-btn span { font-size: 12px; }
 
   .collection-hero { padding: 14px; }
   .collection-cover-box { width: 80px; height: 80px; }
@@ -5404,7 +5418,7 @@ input, select, textarea { font-size: 16px; }
   .mobile-search-entry input::placeholder { color: var(--text-3); }
 
   .home-refresh-pill { width: 40px; height: 40px; flex-basis: 40px; }
-  .lang-chip { height: 40px; padding-inline: 14px; font-size: 13px; }
+  .lang-chip { height: 34px; padding-inline: 8px; font-size: 12px; }
   .hero-grid { grid-template-columns: minmax(88px, 36%) minmax(0, 1fr); align-items: center; gap: 12px; }
   .hero-cover-btn { width: 100%; border-radius: 12px; box-shadow: none; }
   .hero-content { width: 100%; gap: 6px; }
@@ -5436,18 +5450,22 @@ input, select, textarea { font-size: 16px; }
 }
 
 @media (max-width: 767px) {
+  .mobile-tab-bar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
   .mobile-tab-btn {
     display: grid;
-    grid-template-rows: 21px 14px;
+    grid-template-rows: 24px 16px;
     align-content: center;
     justify-items: center;
-    gap: 2px;
-    min-height: 46px;
-    padding: 3px 0;
-    line-height: 14px;
+    gap: 4px;
+    min-height: 52px;
+    padding: 0;
+    line-height: 16px;
   }
-  .mobile-tab-btn svg { display: block; width: 20px; height: 20px; }
-  .mobile-tab-btn span { display: block; line-height: 14px; }
+  .mobile-tab-btn svg { display: block; width: 22px; height: 22px; }
+  .mobile-tab-btn span { display: block; line-height: 16px; }
   .home-refresh-pill { display: none; }
   .home-pull-indicator {
     display: flex;

@@ -257,6 +257,40 @@ test('fetchLyricsCached falls back to LRCLIB when the backend lyrics route fails
   }
 })
 
+test('fetchLyricsCached tries LRCLIB search when its exact lookup fails', async () => {
+  const originalFetch = globalThis.fetch
+  const requests = []
+  globalThis.fetch = async (input) => {
+    const url = String(input)
+    requests.push(url)
+    if (url.startsWith('/api/songs/')) {
+      return new Response('lyrics service unavailable', { status: 503 })
+    }
+    if (url.startsWith('https://lrclib.net/api/get?')) {
+      return new Response('temporary provider error', { status: 500 })
+    }
+    if (url.startsWith('https://lrclib.net/api/search?')) {
+      return new Response(JSON.stringify([{
+        syncedLyrics: '[00:01.00]Search fallback lyric',
+        duration: 180
+      }]), { status: 200 })
+    }
+    throw new Error(`Unexpected lyrics request: ${url}`)
+  }
+
+  try {
+    const lyrics = await fetchLyricsCached('mobile-lyrics-search-fallback-test', {
+      name: 'Search Fallback Song',
+      artist: 'Search Fallback Artist',
+      duration: 180
+    })
+    assert.equal(lyrics.lines[0].text, 'Search fallback lyric')
+    assert.ok(requests.some((url) => url.startsWith('https://lrclib.net/api/search?')))
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 test('tagMp4 rejects invalid container and embeds metadata into valid moov container', () => {
   assert.throws(() => tagMp4(new Uint8Array([1, 2, 3, 4]), { title: 'X' }), /Invalid audio container/)
 

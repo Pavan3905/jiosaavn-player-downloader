@@ -91,7 +91,7 @@ export function PlayerBar({
       x: t.clientX,
       y: t.clientY,
       t: Date.now(),
-      skip: Boolean(e.target.closest('button, input, [role="slider"]'))
+      skip: Boolean(e.target.closest('.mini-player-actions, .player-bar-right, input, [role="slider"]'))
     }
   }
 
@@ -135,6 +135,10 @@ export function PlayerBar({
             type="button"
             className="player-bar-artist"
             onClick={() => {
+              if (window.matchMedia('(max-width: 767px)').matches) {
+                onOpenNowPlaying?.()
+                return
+              }
               const firstArtist = (currentTrack.artist || '').split(',')[0].trim()
               if (firstArtist && onGoToArtist) onGoToArtist(firstArtist)
               else onOpenNowPlaying?.()
