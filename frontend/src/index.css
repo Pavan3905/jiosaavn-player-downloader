@@ -225,15 +225,16 @@ input { user-select: text; }
 button, input { font: inherit; color: inherit; border: none; background: none; }
 button {
   cursor: pointer;
+  touch-action: manipulation;
   transition:
-    background-color 180ms ease,
-    color 180ms ease,
-    border-color 180ms ease,
-    box-shadow 220ms ease,
-    transform 180ms ease,
-    opacity 180ms ease;
+    background-color 120ms var(--ease-calm),
+    color 120ms var(--ease-calm),
+    border-color 120ms var(--ease-calm),
+    box-shadow 140ms var(--ease-calm),
+    transform 120ms var(--ease-calm),
+    opacity 120ms var(--ease-calm);
 }
-button:active:not(:disabled) { transform: scale(0.98); }
+button:active:not(:disabled) { transform: scale(0.97); }
 button:disabled { opacity: .5; cursor: not-allowed; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -1025,7 +1026,8 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   display: flex;
   align-items: center;
   overflow: hidden;
-  transition: background-color 180ms ease;
+  contain: layout style;
+  transition: background-color 140ms var(--ease-calm);
 }
 .qa-card:hover { background: var(--surface-2); }
 .qa-open-btn {
@@ -2120,6 +2122,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  animation: npOverlayIn 190ms var(--ease-calm);
 }
 .np-ambient-backdrop {
   position: fixed;
@@ -3075,7 +3078,8 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   display: flex;
   flex-direction: column;
   padding-bottom: max(14px, env(safe-area-inset-bottom, 0px));
-  transition: height 260ms var(--ease-calm), transform 220ms var(--ease-calm);
+  transition: height 220ms var(--ease-calm), transform 190ms var(--ease-calm);
+  animation: npSheetIn 200ms var(--ease-calm);
   overflow: hidden;
   scrollbar-width: none;
 }
@@ -3153,6 +3157,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   display: flex;
   flex-direction: column;
   gap: 6px;
+  animation: fadeInUp 140ms var(--ease-calm);
 }
 .np-overflow-panel::-webkit-scrollbar { display: none; }
 .np-overflow-layer.is-sheet .np-overflow-panel {
@@ -4683,7 +4688,9 @@ input, select, textarea { font-size: 16px; }
   0% { height: 4px; }
   100% { height: 14px; }
 }
-@keyframes fadeInUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fadeInUp { from { opacity: 0; transform: translate3d(0, 12px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes npOverlayIn { from { opacity: 0; transform: translate3d(0, 14px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes npSheetIn { from { opacity: 0; transform: translate3d(0, 26px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
 @keyframes waveDrift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-24px, 0, 0); } }
 @keyframes marqueePingPong {
   0%, 16% { transform: translate3d(0, 0, 0); }

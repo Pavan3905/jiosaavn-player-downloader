@@ -407,6 +407,16 @@ async function fetchLrclibFallback(track) {
   return match ? toLyricsResult(match.syncedLyrics || match.plainLyrics) : null
 }
 
+export function peekCollectionCached(id, type = 'playlists') {
+  if (!id) return null
+  const key = `${type}:${id}`
+  const cached = collectionCache.get(key)
+  if (cached && Date.now() - cached.ts < CLIENT_CACHE_TTL_MS) {
+    return cached.data
+  }
+  return null
+}
+
 export async function fetchCollectionCached(id, type = 'playlists') {
   if (!id) throw new Error('Missing collection ID')
   const key = `${type}:${id}`

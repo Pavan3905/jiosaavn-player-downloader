@@ -23,27 +23,34 @@ import {
   fetchCollectionCached,
   getMediaDedupeKey,
   handleImageError,
-  normalizeTrack
+  normalizeTrack,
+  peekCollectionCached
 } from '../utils/helpers.js'
 
 const loadFullScreenPlayer = () => import('./FullScreenPlayer.jsx')
+const loadDevicePicker = () => import('./DevicePicker.jsx')
+const loadPlaylistModal = () => import('./PlaylistModal.jsx')
+const loadShortcutsModal = () => import('./now-playing/ShortcutsModal.jsx')
+const loadLibraryPage = () => import('./library/LibraryPage.jsx')
+const loadHistoryPage = () => import('./history/HistoryPage.jsx')
+
 const LazyFullScreenPlayer = lazy(() =>
   loadFullScreenPlayer().then((m) => ({ default: m.FullScreenPlayer }))
 )
 const LazyDevicePicker = lazy(() =>
-  import('./DevicePicker.jsx').then((m) => ({ default: m.DevicePicker }))
+  loadDevicePicker().then((m) => ({ default: m.DevicePicker }))
 )
 const LazyPlaylistModal = lazy(() =>
-  import('./PlaylistModal.jsx').then((m) => ({ default: m.PlaylistModal }))
+  loadPlaylistModal().then((m) => ({ default: m.PlaylistModal }))
 )
 const LazyShortcutsModal = lazy(() =>
-  import('./now-playing/ShortcutsModal.jsx').then((m) => ({ default: m.ShortcutsModal }))
+  loadShortcutsModal().then((m) => ({ default: m.ShortcutsModal }))
 )
 const LazyLibraryPage = lazy(() =>
-  import('./library/LibraryPage.jsx').then((m) => ({ default: m.LibraryPage }))
+  loadLibraryPage().then((m) => ({ default: m.LibraryPage }))
 )
 const LazyHistoryPage = lazy(() =>
-  import('./history/HistoryPage.jsx').then((m) => ({ default: m.HistoryPage }))
+  loadHistoryPage().then((m) => ({ default: m.HistoryPage }))
 )
 
 const VALID_TYPES = new Set(['all', 'songs', 'albums', 'artists', 'playlists'])
@@ -185,6 +192,7 @@ export default function WorkspaceShell({
   const bootedForUidRef = useRef('')
   const gSequenceRef = useRef(0)
   const pullStartRef = useRef(null)
+  const pullDistanceRef = useRef(0)
 
   const initialParams = new URLSearchParams(window.location.search)
   const initQ = initialParams.get('q') || ''
@@ -280,6 +288,19 @@ export default function WorkspaceShell({
       link.crossOrigin = 'anonymous'
       document.head.appendChild(link)
     })
+
+    const warmChunks = () => {
+      loadLibraryPage().catch(() => {})
+      loadHistoryPage().catch(() => {})
+      loadDevicePicker().catch(() => {})
+      loadPlaylistModal().catch(() => {})
+    }
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(warmChunks, { timeout: 2500 })
+      return () => window.cancelIdleCallback(id)
+    }
+    const timer = setTimeout(warmChunks, 1200)
+    return () => clearTimeout(timer)
   }, [])
 
   useEffect(() => {
@@ -528,19 +549,22 @@ export default function WorkspaceShell({
     const dx = event.touches[0].clientX - start.x
     const dy = event.touches[0].clientY - start.y
     if (Math.abs(dx) > Math.abs(dy) || dy <= 0) {
+      pullDistanceRef.current = 0
       setPullDistance(0)
       return
     }
     const nextDistance = Math.min(72, Math.round(dy * 0.48))
+    pullDistanceRef.current = nextDistance
     setPullDistance((current) => Math.abs(current - nextDistance) >= 3 ? nextDistance : current)
   }, [])
 
   const handleHomeTouchEnd = useCallback(() => {
-    const shouldRefresh = pullDistance >= 58
+    const shouldRefresh = pullDistanceRef.current >= 58
     pullStartRef.current = null
+    pullDistanceRef.current = 0
     if (shouldRefresh) fetchHome(true)
     else setPullDistance(0)
-  }, [fetchHome, pullDistance])
+  }, [fetchHome])
 
   useEffect(() => {
     if (!isRefreshingHome && pullDistance > 0) setPullDistance(0)
@@ -559,6 +583,13 @@ export default function WorkspaceShell({
       setLangFeed(cached.feed)
       setIsLoadingLang(false)
       return undefined
+    }
+
+    const langSongShelves = homeShelves.filter(
+      (s) => s.language?.toLowerCase() === cacheKey
+    )
+    if (langSongShelves.length) {
+      setLangFeed({ playlists: [], albums: [], shelves: langSongShelves })
     }
 
     const ctrl = new AbortController()
@@ -812,10 +843,7 @@ export default function WorkspaceShell({
       return
     }
 
-    setIsLoading(true)
-    try {
-      const data = await fetchCollectionCached(id, type)
-      if (collectionReqRef.current !== reqId) return
+    const applyFetchedCollection = (data) => {
       const list = (type === 'artists' ? data.topSongs : data.songs) || []
       const normalized = list.map(normalizeTrack).filter(Boolean)
       const imgUrl = (Array.isArray(data.image) && data.image.at(-1)?.url) || (typeof data.image === 'string' ? data.image : '') || ''
@@ -838,7 +866,21 @@ export default function WorkspaceShell({
       })
       setTracks(normalized)
       setHasMore(false)
+      setIsLoading(false)
       window.scrollTo({ top: 0, behavior: 'instant' })
+    }
+
+    const cachedData = peekCollectionCached(id, type)
+    if (cachedData) {
+      applyFetchedCollection(cachedData)
+      return
+    }
+
+    setIsLoading(true)
+    try {
+      const data = await fetchCollectionCached(id, type)
+      if (collectionReqRef.current !== reqId) return
+      applyFetchedCollection(data)
     } catch (err) {
       if (collectionReqRef.current === reqId) showToast(err.message || 'Could not load collection', true)
     } finally {
@@ -1598,7 +1640,7 @@ export default function WorkspaceShell({
           onTouchStart={handleHomeTouchStart}
           onTouchMove={handleHomeTouchMove}
           onTouchEnd={handleHomeTouchEnd}
-          onTouchCancel={() => { pullStartRef.current = null; setPullDistance(0) }}
+          onTouchCancel={() => { pullStartRef.current = null; pullDistanceRef.current = 0; setPullDistance(0) }}
         >
           {isHomeView && (pullDistance > 0 || isRefreshingHome) && (
             <div

@@ -8,7 +8,7 @@ import {
   Play,
   Shuffle
 } from 'lucide-react'
-import { coverUrl, decodeHtmlEntities, FALLBACK_COVER, formatDuration, handleImageError } from '../../utils/helpers.js'
+import { coverUrl, decodeHtmlEntities, FALLBACK_COVER, formatDuration, handleImageError, prefetchCollection } from '../../utils/helpers.js'
 
 export function HeroFeatured({
   items = [],
@@ -37,6 +37,14 @@ export function HeroFeatured({
   useEffect(() => {
     setIndex(0)
   }, [slides.length, slides[0]?.id])
+
+  useEffect(() => {
+    if (!activeSlide?.id) return
+    const slideType = activeSlide.cardType || 'playlists'
+    if (slideType !== 'songs' && slideType !== 'mixed') {
+      prefetchCollection(activeSlide.id, slideType)
+    }
+  }, [activeSlide?.id, activeSlide?.cardType])
 
   useEffect(() => {
     if (!slides.length || !ambientThumb) {

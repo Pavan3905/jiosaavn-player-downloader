@@ -1,6 +1,6 @@
 import React, { memo, useEffect, useRef, useState } from 'react'
 import { Bookmark, Heart, ListMusic, ListPlus, Pause, Play, Share2 } from 'lucide-react'
-import { coverUrl, handleImageError } from '../../utils/helpers.js'
+import { coverUrl, handleImageError, prefetchCollection } from '../../utils/helpers.js'
 
 export const QuickAccessCard = memo(function QuickAccessCard({
   entry,
@@ -40,14 +40,23 @@ export const QuickAccessCard = memo(function QuickAccessCard({
     setMenuPos({ x: safeX, y: safeY })
   }
 
+  const triggerPrefetch = () => {
+    if (entry?.id && entry.kind && entry.kind !== 'liked' && entry.kind !== 'custom' && entry.kind !== 'songs') {
+      prefetchCollection(entry.id, entry.kind)
+    }
+  }
+
   return (
     <div
       className={`qa-card ${isPlayingContext ? 'is-playing' : ''}`}
+      onMouseEnter={triggerPrefetch}
+      onFocus={triggerPrefetch}
       onContextMenu={(e) => {
         e.preventDefault()
         openMenuAt(e.clientX, e.clientY)
       }}
       onTouchStart={(e) => {
+        triggerPrefetch()
         const touch = e.touches[0]
         longPressTimerRef.current = setTimeout(() => {
           openMenuAt(touch.clientX, touch.clientY)
