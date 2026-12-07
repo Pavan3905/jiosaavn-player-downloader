@@ -2518,6 +2518,11 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   gap: 10px;
   flex-wrap: wrap;
 }
+.np-desktop-extra-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
 .np-device-action {
   display: inline-grid;
   place-items: center;
@@ -2527,11 +2532,15 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   justify-content: center;
   padding: 0;
   border-radius: 50%;
-  background: var(--np-surface);
-  border: 1px solid var(--np-border);
+  background: transparent;
+  border: none;
+  box-shadow: none;
   color: var(--text-2);
+  transition: color 160ms ease, transform 160ms ease;
 }
-.np-device-action:hover { color: var(--text); background: var(--np-surface-hover); }
+.np-device-action:hover:not(:disabled) { color: var(--text); background: transparent; }
+.np-device-action.is-saved { color: var(--np-accent, var(--accent)); }
+.np-device-action:active:not(:disabled) { transform: scale(.92); }
 .np-device-action:focus-visible { outline: 2px solid var(--np-accent, var(--accent)); outline-offset: 2px; }
 .np-ghost-pill {
   display: inline-flex;
@@ -2618,6 +2627,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .np-dock-btn:hover { background: transparent; color: var(--text); }
 .np-dock-btn.is-active { background: transparent; color: var(--np-accent, var(--text)); }
 .np-dock-btn:active { transform: scale(.92); }
+.np-dock-btn:focus-visible { outline: 2px solid var(--np-accent, var(--accent)); outline-offset: 2px; background: transparent; }
 .np-dock-badge {
   position: absolute;
   top: 4px;
@@ -2708,17 +2718,9 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  --np-lyric-active-size: 30px;
-  --np-lyric-idle-size: 20px;
-}
-.np-lyrics-view.scale-sm {
-  --np-lyric-active-size: 26px;
-  --np-lyric-idle-size: 17px;
-}
-.np-lyrics-view.scale-lg {
-  --np-lyric-active-size: 34px;
-  --np-lyric-idle-size: 23px;
+  gap: 4px;
+  --np-lyric-active-size: 20px;
+  --np-lyric-idle-size: 15px;
 }
 .np-lyrics-toolbar {
   display: flex;
@@ -2727,34 +2729,32 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   gap: 8px;
   flex-shrink: 0;
 }
-.np-lyrics-tools { display: flex; align-items: center; gap: 6px; }
-.np-font-stepper {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 999px;
-  background: var(--np-surface);
-  border: 1px solid var(--np-border);
-  overflow: hidden;
-}
 .np-tool-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  height: 30px;
-  padding: 0 10px;
+  height: 36px;
+  padding: 0 8px;
   font-size: 12px;
   font-weight: 600;
   color: var(--text-2);
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }
-.np-tool-btn:hover:not(:disabled) { color: var(--text); background: var(--np-surface-hover); }
+.np-tool-btn:hover:not(:disabled),
+.np-tool-btn:active:not(:disabled) { color: var(--text); background: transparent; }
 .np-tool-btn:disabled { opacity: .4; cursor: default; }
 .np-copy-lyrics-btn {
-  width: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   justify-content: center;
   border-radius: 999px;
-  background: var(--np-surface);
-  border: 1px solid var(--np-border);
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }
 
 .np-lyrics-stage {
@@ -2787,16 +2787,16 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 
 .np-lyric-line {
   width: 100%;
-  max-width: 620px;
+  max-width: 100%;
   text-align: center;
   font-family: var(--font-lyrics);
   font-size: var(--np-lyric-idle-size);
   font-weight: 500;
-  line-height: 1.56;
+  line-height: 1.44;
   letter-spacing: 0;
   white-space: pre-wrap;
   overflow-wrap: break-word;
-  padding: 4px 10px;
+  padding: 3px 4px;
   border-radius: 10px;
   background: transparent;
   color: var(--np-lyric-upcoming);
@@ -2810,7 +2810,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   font-size: var(--np-lyric-active-size);
   font-weight: 700;
   color: var(--np-lyric-active);
-  line-height: 1.54;
+  line-height: 1.44;
 }
 .np-lyric-line.is-unsynced { color: var(--text); opacity: .88; font-weight: 500; }
 
@@ -3049,7 +3049,6 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   inset: 0;
   z-index: 230;
   background: var(--scrim);
-  backdrop-filter: blur(12px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -3125,14 +3124,13 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   inset: 0;
   z-index: 240;
   background: var(--scrim);
-  backdrop-filter: blur(12px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
 }
 .np-overflow-panel {
   width: min(100vw, 290px);
-  max-height: min(60dvh, 540px);
+  max-height: calc(100dvh - 88px);
   overflow-y: auto;
   scrollbar-width: none;
   padding: 8px;
@@ -4625,7 +4623,8 @@ input, select, textarea { font-size: 16px; }
 .auth-divider { color: var(--text-faint); }
 
 .device-picker { width: min(100%, 410px); }
-.device-picker-body { gap: 6px; scrollbar-width: none; }
+.device-sheet-head { padding: 4px 2px 10px; flex-shrink: 0; }
+.device-picker-body { gap: 6px; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding-bottom: 8px; }
 .device-picker-body::-webkit-scrollbar { display: none; }
 .device-picker-row {
   min-height: 58px;
@@ -4766,9 +4765,7 @@ input, select, textarea { font-size: 16px; }
   .np-artwork-frame { width: min(72vw, 350px, 34dvh); }
   .np-track-title { font-size: clamp(20px, 3vw, 25px); }
   .np-controls-stack { flex-shrink: 0; gap: 12px; }
-  .np-lyrics-view { --np-lyric-active-size: 24px; --np-lyric-idle-size: 16.5px; }
-  .np-lyrics-view.scale-sm { --np-lyric-active-size: 21px; --np-lyric-idle-size: 14.5px; }
-  .np-lyrics-view.scale-lg { --np-lyric-active-size: 28px; --np-lyric-idle-size: 19px; }
+  .np-lyrics-view { --np-lyric-active-size: 18px; --np-lyric-idle-size: 14px; }
 }
 
 @media (max-width: 767px) {
@@ -5037,7 +5034,7 @@ input, select, textarea { font-size: 16px; }
   .collection-actions .btn-collection-play,
   .collection-actions .btn-collection-action { min-height: 44px; height: 44px; padding: 0 14px; font-size: 12.5px; }
 
-  .modal-overlay { align-items: end; padding: 8px; }
+  .modal-overlay { align-items: end; padding: 8px; backdrop-filter: none; }
   .sheet-modal { width: 100%; max-height: min(60dvh, 540px); border-radius: 20px 20px 14px 14px; scrollbar-width: none; }
   .sheet-modal::-webkit-scrollbar,
   .sheet-modal *::-webkit-scrollbar { display: none; }
@@ -5073,9 +5070,7 @@ input, select, textarea { font-size: 16px; }
   .np-shell { padding: max(12px, env(safe-area-inset-top, 0px)) 18px max(18px, env(safe-area-inset-bottom, 0px)); }
   .np-artwork-frame { width: min(72vw, 290px, 32dvh); }
   .np-transport { width: 100%; max-width: 340px; margin: 0 auto; justify-content: space-between; gap: 8px; }
-  .np-lyrics-view { --np-lyric-active-size: 23px; --np-lyric-idle-size: 16px; }
-  .np-lyrics-view.scale-sm { --np-lyric-active-size: 20px; --np-lyric-idle-size: 14.5px; }
-  .np-lyrics-view.scale-lg { --np-lyric-active-size: 26px; --np-lyric-idle-size: 18px; }
+  .np-lyrics-view { --np-lyric-active-size: clamp(14.5px, 3.9vw, 17px); --np-lyric-idle-size: 13px; }
 
   .landing-nav {
     width: 100%;

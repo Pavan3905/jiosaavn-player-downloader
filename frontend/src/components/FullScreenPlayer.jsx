@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
-import { FileText, ListMusic, MonitorSpeaker } from 'lucide-react'
+import { Check, Download, FileText, ListMusic, Loader2, MonitorSpeaker } from 'lucide-react'
 import { extractClampedAccent, getFallbackAccent } from './now-playing/accentColor.js'
 import { PlayerHeader } from './now-playing/PlayerHeader.jsx'
 import { Artwork } from './now-playing/Artwork.jsx'
@@ -430,9 +430,24 @@ export function FullScreenPlayer({
 
               {isTwoPane ? (
                 <div className="np-desktop-extras">
-                  <button type="button" className="np-device-action" onClick={onOpenDevices} aria-label="Choose playback device" title="Devices">
-                    <MonitorSpeaker size={19} />
-                  </button>
+                  <div className="np-desktop-extra-actions">
+                    <button type="button" className="np-device-action" onClick={onOpenDevices} aria-label="Choose playback device" title="Devices">
+                      <MonitorSpeaker size={19} />
+                    </button>
+
+                    {onDownload && (
+                      <button
+                        type="button"
+                        className={`np-device-action ${isDownloaded ? 'is-saved' : ''}`}
+                        onClick={() => onDownload(currentTrack)}
+                        disabled={isDownloading}
+                        aria-label={isDownloading ? 'Downloading track' : isDownloaded ? 'Downloaded · Download again' : 'Download track'}
+                        title={isDownloading ? 'Downloading…' : isDownloaded ? 'Downloaded · Download again' : 'Download'}
+                      >
+                        {isDownloading ? <Loader2 size={18} className="spin" /> : isDownloaded ? <Check size={18} /> : <Download size={18} />}
+                      </button>
+                    )}
+                  </div>
 
                   <VolumeControl volume={volume} onVolumeChange={onVolumeChange} />
                 </div>

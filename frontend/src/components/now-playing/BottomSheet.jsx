@@ -114,7 +114,7 @@ export function BottomSheet({
   const handleTouchStart = (e) => {
     if (e.touches.length !== 1) return
     if (e.target?.closest?.('button, input, a, .np-sheet-handle-zone, .np-queue-drag-handle')) return
-    const scroller = e.target?.closest?.('.np-lyrics-scroll, .np-queue-scroll')
+    const scroller = e.target?.closest?.('.np-lyrics-scroll, .np-queue-scroll, .device-picker-body')
     if (scroller && scroller.scrollTop > 1) return
     touchSwipeRef.current = {
       startY: e.touches[0].clientY,

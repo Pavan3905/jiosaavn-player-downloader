@@ -3,25 +3,12 @@ import { Check, Copy, FileText, Loader2, RotateCcw } from 'lucide-react'
 import { fetchLyricsCached } from '../../utils/helpers.js'
 import { useAudioTime } from '../../utils/useAudioTime.js'
 
-const LYRICS_SCALE_KEY = 'np_lyrics_scale'
-const SCALES = ['sm', 'md', 'lg']
-
-function loadSavedScale() {
-  try {
-    const idx = parseInt(localStorage.getItem(LYRICS_SCALE_KEY) || '1', 10)
-    return Number.isInteger(idx) && idx >= 0 && idx < SCALES.length ? idx : 1
-  } catch {
-    return 1
-  }
-}
-
 export function LyricsView({ track, audioRef, active = true, onSeek, onCopyLyrics }) {
   const { currentTime } = useAudioTime(audioRef, active)
   const [lyrics, setLyrics] = useState(null)
   const [status, setStatus] = useState('idle') // idle | loading | ready | empty | error
   const [retryToken, setRetryToken] = useState(0)
   const [copied, setCopied] = useState(false)
-  const [scaleIdx, setScaleIdx] = useState(loadSavedScale)
   const [manualLock, setManualLock] = useState(false)
 
   const viewportRef = useRef(null)
@@ -90,16 +77,6 @@ export function LyricsView({ track, audioRef, active = true, onSeek, onCopyLyric
       clearTimeout(resumeTimerRef.current)
     }
   }, [])
-
-  const updateScale = (delta) => {
-    setScaleIdx((prev) => {
-      const next = Math.max(0, Math.min(SCALES.length - 1, prev + delta))
-      try {
-        localStorage.setItem(LYRICS_SCALE_KEY, String(next))
-      } catch {}
-      return next
-    })
-  }
 
   const activeLineIndex = useMemo(() => {
     if (!lyrics?.synced || !lyrics.lines?.length) return -1
@@ -182,45 +159,20 @@ export function LyricsView({ track, audioRef, active = true, onSeek, onCopyLyric
   }
 
   return (
-    <div className={`np-lyrics-view scale-${SCALES[scaleIdx]}`}>
-      <div className="np-lyrics-toolbar">
-        <div className="np-lyrics-tools">
-          <div className="np-font-stepper" role="group" aria-label="Lyrics font size">
-            <button
-              type="button"
-              className="np-tool-btn"
-              onClick={() => updateScale(-1)}
-              disabled={scaleIdx === 0}
-              aria-label="Decrease lyrics text size"
-              title="Smaller text"
-            >
-              A−
-            </button>
-            <button
-              type="button"
-              className="np-tool-btn"
-              onClick={() => updateScale(1)}
-              disabled={scaleIdx === SCALES.length - 1}
-              aria-label="Increase lyrics text size"
-              title="Larger text"
-            >
-              A+
-            </button>
-          </div>
-
-          {status === 'ready' && onCopyLyrics && (
-            <button
-              type="button"
-              className="np-tool-btn np-copy-lyrics-btn"
-              onClick={handleCopy}
-              aria-label={copied ? 'Lyrics copied' : 'Copy lyrics'}
-              title={copied ? 'Copied' : 'Copy lyrics'}
-            >
-              {copied ? <Check size={15} /> : <Copy size={15} />}
-            </button>
-          )}
+    <div className="np-lyrics-view">
+      {status === 'ready' && onCopyLyrics && (
+        <div className="np-lyrics-toolbar">
+          <button
+            type="button"
+            className="np-tool-btn np-copy-lyrics-btn"
+            onClick={handleCopy}
+            aria-label={copied ? 'Lyrics copied' : 'Copy lyrics'}
+            title={copied ? 'Copied' : 'Copy lyrics'}
+          >
+            {copied ? <Check size={16} /> : <Copy size={16} />}
+          </button>
         </div>
-      </div>
+      )}
 
       {status === 'loading' ? (
         <div className="np-lyrics-state" aria-live="polite" aria-busy="true">

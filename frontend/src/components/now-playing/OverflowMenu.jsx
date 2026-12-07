@@ -141,7 +141,7 @@ export function OverflowMenu({
           </div>
         )}
 
-        {isMobileLayout && (
+        {(onAddToPlaylist || onDownload) && (
           <div className="np-overflow-group">
             {onAddToPlaylist && (
               <button
