@@ -496,7 +496,7 @@ export function FullScreenPlayer({
             isOpen
             title={sheetMode === 'lyrics' ? 'Lyrics' : 'Queue'}
             allowFullScreen={sheetMode === 'lyrics'}
-            initialSnap={sheetMode === 'lyrics' ? 'full' : 'half'}
+            initialSnap="half"
             onClose={() => setSheetMode(null)}
             restoreFocusRef={sheetRestoreRef}
           >

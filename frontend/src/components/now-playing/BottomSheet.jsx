@@ -1,5 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
-import { Maximize2, Minimize2, X } from 'lucide-react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -7,6 +6,7 @@ const FOCUSABLE_SELECTOR =
 export function BottomSheet({
   isOpen = false,
   title = '',
+  showHeader = false,
   allowFullScreen = false,
   initialSnap = 'half', // 'half' | 'full'
   onClose,
@@ -17,8 +17,8 @@ export function BottomSheet({
   const [dragY, setDragY] = useState(0)
   const [isDragging, setIsDragging] = useState(false)
   const sheetRef = useRef(null)
-  const closeBtnRef = useRef(null)
   const wasOpenRef = useRef(false)
+  const touchSwipeRef = useRef(null)
 
   useEffect(() => {
     if (isOpen) {
@@ -32,7 +32,7 @@ export function BottomSheet({
     if (isOpen && !wasOpenRef.current) {
       wasOpenRef.current = true
       requestAnimationFrame(() => {
-        closeBtnRef.current?.focus()
+        sheetRef.current?.focus({ preventScroll: true })
       })
     } else if (!isOpen && wasOpenRef.current) {
       wasOpenRef.current = false
@@ -66,10 +66,26 @@ export function BottomSheet({
     return () => window.removeEventListener('keydown', handleKeyDown, true)
   }, [isOpen, onClose])
 
+  const finishSwipe = useCallback((latestDy, elapsed) => {
+    const velocity = latestDy / Math.max(1, elapsed)
+    if (snap === 'full') {
+      if (latestDy > 240 || velocity > 1.15) {
+        onClose?.()
+      } else if (latestDy > 95 || velocity > 0.55) {
+        setSnap('half')
+      }
+    } else if (latestDy < -75 || velocity < -0.55) {
+      if (allowFullScreen) setSnap('full')
+    } else if (latestDy > 95 || velocity > 0.55) {
+      onClose?.()
+    }
+  }, [allowFullScreen, onClose, snap])
+
   if (!isOpen) return null
 
   const handleDragStart = (e) => {
     if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return
+    if (e.target?.closest?.('button, input, a, .np-queue-drag-handle')) return
     const startY = e.clientY
     const startTime = Date.now()
     let latestDy = 0
@@ -87,19 +103,7 @@ export function BottomSheet({
       window.removeEventListener('pointercancel', onEnd)
       setIsDragging(false)
       setDragY(0)
-
-      const elapsed = Math.max(1, Date.now() - startTime)
-      const velocity = latestDy / elapsed
-
-      if (snap === 'full') {
-        if (latestDy > 140 || velocity > 0.75) {
-          setSnap('half')
-        }
-      } else if (latestDy < -75 || velocity < -0.55) {
-        if (allowFullScreen) setSnap('full')
-      } else if (latestDy > 95 || velocity > 0.55) {
-        onClose?.()
-      }
+      finishSwipe(latestDy, Date.now() - startTime)
     }
 
     window.addEventListener('pointermove', onMove)
@@ -107,16 +111,65 @@ export function BottomSheet({
     window.addEventListener('pointercancel', onEnd)
   }
 
+  const handleTouchStart = (e) => {
+    if (e.touches.length !== 1) return
+    if (e.target?.closest?.('button, input, a, .np-sheet-handle-zone, .np-queue-drag-handle')) return
+    const scroller = e.target?.closest?.('.np-lyrics-scroll, .np-queue-scroll')
+    if (scroller && scroller.scrollTop > 1) return
+    touchSwipeRef.current = {
+      startY: e.touches[0].clientY,
+      startTime: Date.now(),
+      inScroller: Boolean(scroller),
+      active: false,
+      latestDy: 0
+    }
+  }
+
+  const handleTouchMove = (e) => {
+    const st = touchSwipeRef.current
+    if (!st || e.touches.length !== 1) return
+    const dy = e.touches[0].clientY - st.startY
+    if (!st.active) {
+      if (Math.abs(dy) < 10) return
+      if (st.inScroller && dy < 0 && snap === 'full') {
+        touchSwipeRef.current = null
+        return
+      }
+      if (st.inScroller && dy < 0 && !allowFullScreen) {
+        touchSwipeRef.current = null
+        return
+      }
+      st.active = true
+      setIsDragging(true)
+    }
+    st.latestDy = dy
+    setDragY(dy > 0 ? dy : dy * 0.25)
+  }
+
+  const handleTouchEnd = () => {
+    const st = touchSwipeRef.current
+    touchSwipeRef.current = null
+    if (!st || !st.active) return
+    setIsDragging(false)
+    setDragY(0)
+    finishSwipe(st.latestDy, Date.now() - st.startTime)
+  }
+
   return (
     <div className="np-sheet-backdrop" onClick={onClose} role="presentation">
       <section
         ref={sheetRef}
-        className={`np-bottom-sheet snap-${snap} ${isDragging ? 'is-dragging' : ''}`}
+        tabIndex={-1}
+        className={`np-bottom-sheet snap-${snap} ${isDragging ? 'is-dragging' : ''} ${showHeader ? 'has-header' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label={title || 'Details sheet'}
         style={dragY ? { transform: `translate3d(0, ${dragY}px, 0)` } : undefined}
         onClick={(e) => e.stopPropagation()}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
       >
         <div
           className="np-sheet-handle-zone"
@@ -126,32 +179,11 @@ export function BottomSheet({
           <span className="np-sheet-handle" />
         </div>
 
-        <div className="np-sheet-header">
-          <h3 className="np-sheet-title">{title}</h3>
-          <div className="np-sheet-actions">
-            {allowFullScreen && (
-              <button
-                type="button"
-                className="np-icon-btn np-sheet-icon-btn"
-                onClick={() => setSnap((s) => (s === 'full' ? 'half' : 'full'))}
-                aria-label={snap === 'full' ? 'Collapse sheet' : 'Expand lyrics full screen'}
-                title={snap === 'full' ? 'Half screen' : 'Full screen'}
-              >
-                {snap === 'full' ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
-              </button>
-            )}
-            <button
-              ref={closeBtnRef}
-              type="button"
-              className="np-icon-btn np-sheet-icon-btn"
-              onClick={onClose}
-              aria-label={`Close ${title || 'sheet'}`}
-              title="Close"
-            >
-              <X size={19} />
-            </button>
+        {showHeader && (
+          <div className="np-sheet-header" onPointerDown={handleDragStart}>
+            <h3 className="np-sheet-title">{title}</h3>
           </div>
-        </div>
+        )}
 
         <div className="np-sheet-content">{children}</div>
       </section>

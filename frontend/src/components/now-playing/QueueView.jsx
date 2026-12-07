@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ListMusic, Music2 } from 'lucide-react'
-import { formatDuration } from '../../utils/helpers.js'
+import { ListMusic } from 'lucide-react'
 import { QueueRow } from './QueueRow.jsx'
 
 const ROW_HEIGHT = 64
@@ -24,9 +23,6 @@ export function QueueView({
   const [dragState, setDragState] = useState(null) // { fromGlobalIdx, targetGlobalIdx }
   const [scrollState, setScrollState] = useState({ scrollTop: 0, height: 420 })
   const [announcement, setAnnouncement] = useState('')
-
-  const activeTrack =
-    (currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null) || currentTrack
 
   const upcomingEntries = useMemo(() => {
     const start = currentIndex >= 0 ? currentIndex + 1 : 0
@@ -174,44 +170,6 @@ export function QueueView({
       <div className="sr-only" aria-live="polite">
         {announcement}
       </div>
-
-      {activeTrack && (
-        <section className="np-now-section" aria-label="Now playing track">
-          <div className="np-queue-section-head">
-            <span className="np-queue-heading">Now playing</span>
-          </div>
-
-          <button
-            type="button"
-            className="np-now-row"
-            onClick={() => currentIndex >= 0 && onSelectTrack?.(currentIndex)}
-            aria-label={`${activeTrack.name} by ${activeTrack.artist}, now playing`}
-          >
-            <div className="np-queue-thumb-wrap">
-              {activeTrack.image ? (
-                <img src={activeTrack.image} alt="" className="np-queue-thumb" />
-              ) : (
-                <div className="np-queue-thumb-fallback" aria-hidden="true">
-                  <Music2 size={16} />
-                </div>
-              )}
-            </div>
-
-            <div className="np-queue-info">
-              <span className="np-queue-title is-current">{activeTrack.name}</span>
-              <span className="np-queue-artist">{activeTrack.artist}</span>
-            </div>
-
-            <div className={`np-eq-bars ${isPlaying ? 'is-playing' : ''}`} aria-hidden="true">
-              <span />
-              <span />
-              <span />
-            </div>
-
-            <span className="np-queue-duration">{formatDuration(activeTrack.duration)}</span>
-          </button>
-        </section>
-      )}
 
       <div className="np-queue-section-head">
         <span className="np-queue-heading">Up next · {upcomingEntries.length}</span>

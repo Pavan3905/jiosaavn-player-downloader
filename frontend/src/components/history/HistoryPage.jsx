@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Clock3, FolderPlus, ListMusic, Pause, Play, Search, Trash2, X } from 'lucide-react'
 import { HistoryFilters } from './HistoryFilters.jsx'
 import { HistoryRow } from './HistoryRow.jsx'
@@ -49,6 +49,8 @@ export function HistoryPage({
   currentTrackId = '',
   isPlaying = false,
   likedIds,
+  mobileSearchOpen: controlledSearchOpen,
+  onCloseMobileSearch,
   onTogglePaused,
   onClearAll,
   onRemoveEntry,
@@ -63,12 +65,20 @@ export function HistoryPage({
 }) {
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
-  const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
+  const [localSearchOpen, setLocalSearchOpen] = useState(false)
   const [visibleCount, setVisibleCount] = useState(PAGE_CHUNK)
   const [confirmClearOpen, setConfirmClearOpen] = useState(false)
   const [selectedIds, setSelectedIds] = useState(() => new Set())
   const [scrollState, setScrollState] = useState({ scrollTop: 0, height: 640 })
   const listWrapRef = useRef(null)
+  const searchInputRef = useRef(null)
+  const mobileSearchOpen = controlledSearchOpen ?? localSearchOpen
+
+  useEffect(() => {
+    if (mobileSearchOpen) {
+      requestAnimationFrame(() => searchInputRef.current?.focus?.())
+    }
+  }, [mobileSearchOpen])
 
   const filteredEntries = useMemo(() => {
     const now = new Date()
@@ -134,17 +144,13 @@ export function HistoryPage({
   return (
     <section className="history-page" aria-label="Listening history">
       <header className="history-header">
-        <div className="history-title-group">
-          <h1>History</h1>
-          <p className="history-count-sub">
-            {entries.length} {entries.length === 1 ? 'play' : 'plays'}
-          </p>
-        </div>
+        <h1 className="history-page-title">History</h1>
 
-        <div className="history-actions">
-          <div className={`history-search-box ${mobileSearchOpen ? 'is-open' : ''}`}>
+        <div className="history-tools">
+          <div className={`history-search-box ${mobileSearchOpen || query ? 'is-open' : ''}`}>
             <Search size={15} />
             <input
+              ref={searchInputRef}
               type="search"
               placeholder="Search history"
               aria-label="Search within history"
@@ -154,47 +160,44 @@ export function HistoryPage({
                 setVisibleCount(PAGE_CHUNK)
               }}
             />
-            {query && (
+            {(query || mobileSearchOpen) && (
               <button
                 type="button"
                 className="icon-btn-sm"
-                onClick={() => setQuery('')}
-                aria-label="Clear history search"
+                onClick={() => {
+                  setQuery('')
+                  setLocalSearchOpen(false)
+                  onCloseMobileSearch?.()
+                }}
+                aria-label="Close history search"
               >
                 <X size={13} />
               </button>
             )}
           </div>
 
-          <button
-            type="button"
-            className="history-mobile-search-btn"
-            onClick={() => setMobileSearchOpen((v) => !v)}
-            aria-label="Search within history"
-          >
-            <Search size={16} />
-          </button>
-
-          <button
-            type="button"
-            className={`history-header-btn ${isPaused ? 'is-active' : ''}`}
-            aria-pressed={isPaused}
-            onClick={onTogglePaused}
-          >
-            {isPaused ? <Play size={15} /> : <Pause size={15} />}
-            <span>{isPaused ? 'Resume' : 'Pause'}</span>
-          </button>
-
-          {entries.length > 0 && (
+          <div className="history-action-group">
             <button
               type="button"
-              className="history-header-btn is-danger"
-              onClick={() => setConfirmClearOpen(true)}
+              className={`history-header-btn ${isPaused ? 'is-active' : ''}`}
+              aria-pressed={isPaused}
+              onClick={onTogglePaused}
             >
-              <Trash2 size={15} />
-              <span>Clear</span>
+              {isPaused ? <Play size={15} /> : <Pause size={15} />}
+              <span>{isPaused ? 'Resume' : 'Pause'}</span>
             </button>
-          )}
+
+            {entries.length > 0 && (
+              <button
+                type="button"
+                className="history-header-btn is-danger"
+                onClick={() => setConfirmClearOpen(true)}
+              >
+                <Trash2 size={15} />
+                <span>Clear</span>
+              </button>
+            )}
+          </div>
         </div>
       </header>
 

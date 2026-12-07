@@ -1,11 +1,13 @@
-import React, { useMemo, useState } from 'react'
-import { Grid2X2, Heart, List, ListMusic, Play, Plus, Search } from 'lucide-react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { Grid2X2, Heart, List, ListMusic, Play, Plus, Search, X } from 'lucide-react'
 import { coverUrl, FALLBACK_COVER, handleImageError } from '../../utils/helpers.js'
 
 export function LibraryPage({
   likes = [],
   playlists = [],
   loading = false,
+  mobileSearchOpen = false,
+  onCloseMobileSearch,
   onOpenLiked,
   onPlayLiked,
   onOpenPlaylist,
@@ -13,9 +15,16 @@ export function LibraryPage({
   onCreatePlaylist
 }) {
   const [filter, setFilter] = useState('')
+  const filterInputRef = useRef(null)
   const [layout, setLayout] = useState(() => {
     try { return localStorage.getItem('music:library-layout') === 'list' ? 'list' : 'grid' } catch { return 'grid' }
   })
+
+  useEffect(() => {
+    if (mobileSearchOpen) {
+      requestAnimationFrame(() => filterInputRef.current?.focus?.())
+    }
+  }, [mobileSearchOpen])
 
   const changeLayout = (next) => {
     setLayout(next)
@@ -31,38 +40,49 @@ export function LibraryPage({
   return (
     <section className="library-page" aria-label="Your Library">
       <header className="library-page-head">
-        <div>
-          <h1>Your Library</h1>
-          <p className="library-page-sub">
-            {likes.length} liked · {playlists.length} {playlists.length === 1 ? 'playlist' : 'playlists'}
-          </p>
-        </div>
+        <h1>Your Library</h1>
 
         <div className="library-page-tools">
-          <div className="library-filter-box">
+          <div className={`library-filter-box ${mobileSearchOpen || filter ? 'is-open' : ''}`}>
             <Search size={15} />
             <input
+              ref={filterInputRef}
               type="search"
               placeholder="Filter library"
               aria-label="Filter library playlists"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />
+            {(filter || mobileSearchOpen) && (
+              <button
+                type="button"
+                className="icon-btn-sm"
+                onClick={() => {
+                  setFilter('')
+                  onCloseMobileSearch?.()
+                }}
+                aria-label="Close library filter"
+              >
+                <X size={13} />
+              </button>
+            )}
           </div>
 
-          <div className="library-layout-toggle" role="group" aria-label="Playlist layout">
-            <button type="button" className={layout === 'grid' ? 'is-active' : ''} onClick={() => changeLayout('grid')} aria-label="Grid view" aria-pressed={layout === 'grid'} title="Grid view">
-              <Grid2X2 size={17} />
-            </button>
-            <button type="button" className={layout === 'list' ? 'is-active' : ''} onClick={() => changeLayout('list')} aria-label="List view" aria-pressed={layout === 'list'} title="List view">
-              <List size={18} />
+          <div className="library-action-group">
+            <div className="library-layout-toggle" role="group" aria-label="Playlist layout">
+              <button type="button" className={layout === 'grid' ? 'is-active' : ''} onClick={() => changeLayout('grid')} aria-label="Grid view" aria-pressed={layout === 'grid'} title="Grid view">
+                <Grid2X2 size={17} />
+              </button>
+              <button type="button" className={layout === 'list' ? 'is-active' : ''} onClick={() => changeLayout('list')} aria-label="List view" aria-pressed={layout === 'list'} title="List view">
+                <List size={18} />
+              </button>
+            </div>
+
+            <button type="button" className="library-new-btn" onClick={onCreatePlaylist} aria-label="New playlist">
+              <Plus size={16} />
+              <span>New<span className="library-new-long"> playlist</span></span>
             </button>
           </div>
-
-          <button type="button" className="library-new-btn" onClick={onCreatePlaylist}>
-            <Plus size={16} />
-            <span>New playlist</span>
-          </button>
         </div>
       </header>
 

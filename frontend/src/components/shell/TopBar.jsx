@@ -9,6 +9,8 @@ export function TopBar({
   canGoBack = false,
   onGoBack,
   onOpenMobileSearch,
+  mobileSearchActive = false,
+  mobileSearchLabel = 'Search music',
   searchInputValue,
   onSearchChange,
   onSearchSubmit,
@@ -64,10 +66,11 @@ export function TopBar({
         <div className="topbar-right">
           <button
             type="button"
-            className="topbar-mobile-search-btn"
+            className={`topbar-mobile-search-btn ${mobileSearchActive ? 'is-active' : ''}`}
             onClick={onOpenMobileSearch}
-            aria-label="Search music"
-            title="Search music"
+            aria-label={mobileSearchLabel}
+            aria-pressed={mobileSearchLabel !== 'Search music' ? mobileSearchActive : undefined}
+            title={mobileSearchLabel}
           >
             <Search size={20} />
           </button>

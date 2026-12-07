@@ -213,11 +213,10 @@ export function LyricsView({ track, audioRef, active = true, onSeek, onCopyLyric
               type="button"
               className="np-tool-btn np-copy-lyrics-btn"
               onClick={handleCopy}
-              aria-label="Copy lyrics"
-              title="Copy lyrics"
+              aria-label={copied ? 'Lyrics copied' : 'Copy lyrics'}
+              title={copied ? 'Copied' : 'Copy lyrics'}
             >
-              {copied ? <Check size={14} /> : <Copy size={14} />}
-              <span>{copied ? 'Copied' : 'Copy'}</span>
+              {copied ? <Check size={15} /> : <Copy size={15} />}
             </button>
           )}
         </div>

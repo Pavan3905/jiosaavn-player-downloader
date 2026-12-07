@@ -192,6 +192,8 @@ export default function WorkspaceShell({
   const initRoute = parseRouteFromPath(window.location.pathname, initialParams)
 
   const [route, setRoute] = useState(initRoute) // 'home' | 'search' | 'library' | 'history'
+  const [historySearchOpen, setHistorySearchOpen] = useState(false)
+  const [librarySearchOpen, setLibrarySearchOpen] = useState(false)
   const [searchInput, setSearchInput] = useState(initQ)
   const [searchQuery, setSearchQuery] = useState(initQ)
   const [searchType, setSearchType] = useState(initType)
@@ -1021,6 +1023,8 @@ export default function WorkspaceShell({
     }
 
     const push = currentRoute !== nextRoute || hasCollection
+    setHistorySearchOpen(false)
+    setLibrarySearchOpen(false)
     setActiveCollection(null)
     setTracks([])
     setCards([])
@@ -1517,7 +1521,26 @@ export default function WorkspaceShell({
           isScrolled={isScrolled}
           pageTitle={mobilePageTitle}
           canGoBack={Boolean(activeCollection)}
-          onOpenMobileSearch={() => navigateRoute('search', { focusSearch: true })}
+          mobileSearchActive={
+            !activeCollection &&
+            ((route === 'history' && historySearchOpen) || (route === 'library' && librarySearchOpen))
+          }
+          mobileSearchLabel={
+            !activeCollection && route === 'history'
+              ? 'Search history'
+              : !activeCollection && route === 'library'
+                ? 'Filter library'
+                : 'Search music'
+          }
+          onOpenMobileSearch={() => {
+            if (!activeCollection && route === 'history') {
+              setHistorySearchOpen((v) => !v)
+            } else if (!activeCollection && route === 'library') {
+              setLibrarySearchOpen((v) => !v)
+            } else {
+              navigateRoute('search', { focusSearch: true })
+            }
+          }}
           onGoBack={() => {
             if (activeCollection) {
               if (window.history.state?.appCollection?.id === activeCollection.id) return window.history.back()
@@ -1722,6 +1745,8 @@ export default function WorkspaceShell({
                 likes={library.likes}
                 playlists={library.playlists}
                 loading={library.libraryLoading}
+                mobileSearchOpen={librarySearchOpen}
+                onCloseMobileSearch={() => setLibrarySearchOpen(false)}
                 onOpenLiked={() => openCollection('liked', 'liked')}
                 onPlayLiked={() => {
                   if (library.likes.length) startQueue(library.likes, 0, { type: 'liked', id: 'liked', name: 'Liked Songs' })
@@ -1741,6 +1766,8 @@ export default function WorkspaceShell({
                 currentTrackId={displayTrack?.id || ''}
                 isPlaying={displayPlaying}
                 likedIds={library.likedIds}
+                mobileSearchOpen={historySearchOpen}
+                onCloseMobileSearch={() => setHistorySearchOpen(false)}
                 onTogglePaused={history.togglePaused}
                 onClearAll={history.clearAllHistory}
                 onRemoveEntry={history.removeEntryWithUndo}
