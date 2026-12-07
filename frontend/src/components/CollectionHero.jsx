@@ -98,7 +98,7 @@ export function CollectionHero({
               </button>
             </form>
           ) : (
-            <h1 className="collection-title">{collection.name}</h1>
+            <h1 className="collection-title" title={collection.name}>{collection.name}</h1>
           )}
           <p className="collection-submeta">{metaParts.join(' · ')}</p>
 

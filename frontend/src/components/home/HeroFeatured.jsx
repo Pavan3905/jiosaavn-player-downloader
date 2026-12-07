@@ -161,6 +161,7 @@ export function HeroFeatured({
             <button
               type="button"
               className="hero-title-btn"
+              title={title}
               onClick={() => onOpenItem?.(active.id, type, active)}
             >
               {title}
