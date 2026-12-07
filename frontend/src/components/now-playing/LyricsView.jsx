@@ -4,8 +4,8 @@ import { fetchLyricsCached } from '../../utils/helpers.js'
 import { useAudioTime } from '../../utils/useAudioTime.js'
 
 export function LyricsView({ track, audioRef, active = true, onSeek, onCopyLyrics }) {
-  const { currentTime } = useAudioTime(audioRef, active)
   const [lyrics, setLyrics] = useState(null)
+  const { currentTime } = useAudioTime(audioRef, active && (!lyrics || Boolean(lyrics.synced)))
   const [status, setStatus] = useState('idle') // idle | loading | ready | empty | error
   const [retryToken, setRetryToken] = useState(0)
   const [copied, setCopied] = useState(false)

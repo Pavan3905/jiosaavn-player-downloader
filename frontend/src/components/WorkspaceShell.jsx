@@ -1437,8 +1437,12 @@ export default function WorkspaceShell({
   const displayShuffle = remotePlayback ? Boolean(playbackSync.session?.shuffle) : player.shuffle
   const displayRepeat = remotePlayback ? (playbackSync.session?.repeat || 'none') : player.repeat
   const displayVolume = remotePlayback ? (Number(playbackSync.session?.volume) || 0) : player.volume
-  const displayPosition = remotePlayback ? playbackSync.remotePosition : undefined
-  const displayDuration = remotePlayback ? Number(playbackSync.session?.duration) || Number(displayTrack?.duration) || 0 : undefined
+  const displayPosition = remotePlayback
+    ? playbackSync.remotePosition
+    : (Number.isFinite(player.restoredPosition) ? player.restoredPosition : undefined)
+  const displayDuration = remotePlayback
+    ? Number(playbackSync.session?.duration) || Number(displayTrack?.duration) || 0
+    : (Number.isFinite(player.restoredPosition) ? (Number(displayTrack?.duration) || undefined) : undefined)
   const togglePlayback = () => remotePlayback ? playbackSync.sendCommand('toggle') : player.togglePlayPause()
   const playNext = () => remotePlayback ? playbackSync.sendCommand('next') : player.playNext()
   const playPrevious = () => remotePlayback ? playbackSync.sendCommand('previous') : player.playPrev()
@@ -2227,12 +2231,11 @@ export default function WorkspaceShell({
             deviceId={playbackSync.deviceId}
             devices={playbackSync.devices}
             activeDeviceId={playbackSync.session?.activeDeviceId || ''}
+            transferringTo={playbackSync.transferringTo}
             hasPlayback={Boolean(playbackSync.session?.currentTrack || player.currentTrack)}
             onTransfer={async (targetDeviceId) => {
-              if (await playbackSync.transferTo(targetDeviceId)) {
-                playbackSync.closeDevicePicker()
-                showToast('Playback moved to the selected device')
-              }
+              const ok = await playbackSync.transferTo(targetDeviceId)
+              if (ok) playbackSync.closeDevicePicker()
             }}
           />
         </Suspense>

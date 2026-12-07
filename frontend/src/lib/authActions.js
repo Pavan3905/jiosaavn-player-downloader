@@ -11,6 +11,31 @@ import {
 import { auth, googleProvider, isFirebaseConfigured } from './firebase.js'
 import { writeAuthHint, writeCachedSessionUser } from './firebaseConfig.js'
 
+const JUST_LOGGED_IN_KEY = 'music:just-logged-in'
+let cachedIdToken = ''
+
+const markInteractiveLogin = () => {
+  try {
+    sessionStorage.setItem(JUST_LOGGED_IN_KEY, String(Date.now()))
+  } catch {}
+}
+
+export function consumeInteractiveLogin(maxAgeMs = 20000) {
+  try {
+    const raw = sessionStorage.getItem(JUST_LOGGED_IN_KEY)
+    if (!raw) return false
+    sessionStorage.removeItem(JUST_LOGGED_IN_KEY)
+    const ts = Number(raw)
+    return Number.isFinite(ts) && Date.now() - ts <= maxAgeMs
+  } catch {
+    return false
+  }
+}
+
+export function getCachedIdToken() {
+  return cachedIdToken
+}
+
 const toSessionUser = (fbUser) => (fbUser ? {
   uid: fbUser.uid,
   email: fbUser.email || '',
@@ -24,6 +49,13 @@ export function subscribeAuthState(onUser) {
     return () => {}
   }
   return onIdTokenChanged(auth, (nextUser) => {
+    if (!nextUser) {
+      cachedIdToken = ''
+    } else {
+      nextUser.getIdToken().then((token) => {
+        cachedIdToken = token || ''
+      }).catch(() => {})
+    }
     const sessionUser = toSessionUser(nextUser)
     writeAuthHint(Boolean(sessionUser))
     writeCachedSessionUser(sessionUser)
@@ -42,7 +74,9 @@ export async function getCurrentIdToken() {
   await auth.authStateReady?.()
   const activeUser = auth.currentUser
   if (!activeUser) throw new Error('Sign in required')
-  return activeUser.getIdToken()
+  const token = await activeUser.getIdToken()
+  cachedIdToken = token || ''
+  return token
 }
 
 export function getCurrentUid() {
@@ -51,7 +85,9 @@ export function getCurrentUid() {
 
 export async function signInWithGoogle() {
   if (!auth || !googleProvider) throw new Error('Firebase is not configured yet')
+  markInteractiveLogin()
   const cred = await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver)
+  cachedIdToken = await cred.user.getIdToken().catch(() => cachedIdToken)
   writeAuthHint(true)
   writeCachedSessionUser(toSessionUser(cred.user))
   return cred.user
@@ -59,7 +95,9 @@ export async function signInWithGoogle() {
 
 export async function signInWithEmail(email, password) {
   if (!auth) throw new Error('Firebase is not configured yet')
+  markInteractiveLogin()
   const cred = await signInWithEmailAndPassword(auth, email.trim(), password)
+  cachedIdToken = await cred.user.getIdToken().catch(() => cachedIdToken)
   writeAuthHint(true)
   writeCachedSessionUser(toSessionUser(cred.user))
   return cred.user
@@ -67,10 +105,12 @@ export async function signInWithEmail(email, password) {
 
 export async function signUpWithEmail(name, email, password) {
   if (!auth) throw new Error('Firebase is not configured yet')
+  markInteractiveLogin()
   const cred = await createUserWithEmailAndPassword(auth, email.trim(), password)
   if (name?.trim()) {
     await updateProfile(cred.user, { displayName: name.trim() }).catch(() => {})
   }
+  cachedIdToken = await cred.user.getIdToken().catch(() => cachedIdToken)
   writeAuthHint(true)
   writeCachedSessionUser(toSessionUser(cred.user))
   return cred.user
@@ -83,6 +123,7 @@ export async function resetPassword(email) {
 
 export async function signOutUser() {
   if (!auth) return
+  cachedIdToken = ''
   writeAuthHint(false)
   await signOut(auth)
 }

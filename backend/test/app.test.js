@@ -502,3 +502,127 @@ test('dedupeFeedItems & dedupeMediaItems remove duplicate IDs and repeated song 
   ], 'playlists')
   assert.deepEqual(frontendItems.map((x) => x.id), ['p1', 'p3'])
 })
+
+test('playback transfer keeps source device active until target device confirms playback', async () => {
+  const deviceA = '11111111-1111-4111-8111-111111111111'
+  const deviceB = '22222222-2222-4222-8222-222222222222'
+  const transferId = '33333333-3333-4333-8333-333333333333'
+  const sessionDoc = {
+    _id: 'u1',
+    activeDeviceId: deviceA,
+    deviceName: 'Phone',
+    activeUntil: new Date(Date.now() + 30_000),
+    position: 84.5,
+    duration: 240,
+    isPlaying: true,
+    commandSeq: 0,
+    currentTrack: { id: 'song-1', name: 'Song 1' },
+    queue: [{ id: 'song-1', name: 'Song 1' }],
+    currentIndex: 0
+  }
+  const commands = []
+
+  const routes = createLibraryRoutes({
+    isConfigured: () => true,
+    verifyToken: async () => ({ uid: 'u1' }),
+    getDatabase: async () => ({
+      collection: (name) => {
+        if (name === 'playback_devices') {
+          return {
+            findOne: async ({ deviceId }) => (deviceId === deviceB ? { deviceId: deviceB, name: 'Laptop' } : null)
+          }
+        }
+        if (name === 'playback_sessions') {
+          return {
+            findOne: async () => ({ ...sessionDoc }),
+            updateOne: async (_f, upd) => {
+              if (upd.$set) Object.assign(sessionDoc, upd.$set)
+              if (upd.$unset) Object.keys(upd.$unset).forEach((k) => { delete sessionDoc[k] })
+            },
+            findOneAndUpdate: async (_f, upd) => {
+              if (upd.$inc?.commandSeq) sessionDoc.commandSeq += upd.$inc.commandSeq
+              if (upd.$set) Object.assign(sessionDoc, upd.$set)
+              if (upd.$unset) Object.keys(upd.$unset).forEach((k) => { delete sessionDoc[k] })
+              return { ...sessionDoc }
+            }
+          }
+        }
+        if (name === 'playback_commands') {
+          return { insertOne: async (doc) => { commands.push(doc) } }
+        }
+        throw new Error(`Unexpected collection: ${name}`)
+      }
+    })
+  })
+
+  // Phase 1: Device A sends transfer command to Device B
+  const cmdRes = await routes.request('/playback/commands', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      targetDeviceId: deviceB,
+      kind: 'transfer',
+      payload: {
+        transferId,
+        fromDeviceId: deviceA,
+        position: 84.5,
+        isPlaying: true,
+        queue: [{ id: 'song-1', name: 'Song 1' }],
+        currentIndex: 0
+      }
+    })
+  })
+  assert.equal(cmdRes.status, 202)
+  assert.equal(sessionDoc.activeDeviceId, deviceA)
+  assert.equal(sessionDoc.pendingTransferDeviceId, deviceB)
+  assert.equal(commands.length, 1)
+
+  // Phase 2: Device B confirms playback started at exact timestamp
+  const ackRes = await routes.request('/playback', {
+    method: 'PUT',
+    headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      activeDeviceId: deviceB,
+      deviceName: 'Laptop',
+      transferId,
+      queue: [{ id: 'song-1', name: 'Song 1' }],
+      currentIndex: 0,
+      currentTrack: { id: 'song-1', name: 'Song 1' },
+      isPlaying: true,
+      position: 85.2,
+      duration: 240,
+      volume: 0.8,
+      shuffle: false,
+      repeat: 'none'
+    })
+  })
+  assert.equal(ackRes.status, 200)
+  const ackJson = await ackRes.json()
+  assert.equal(ackJson.data.activeDeviceId, deviceB)
+  assert.equal(sessionDoc.activeDeviceId, deviceB)
+  assert.equal(sessionDoc.pendingTransferDeviceId, undefined)
+  assert.equal(sessionDoc.position, 85.2)
+
+  // Phase 3: Direct takeover ("Play here") preserves exact position
+  const takeoverRes = await routes.request('/playback', {
+    method: 'PUT',
+    headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      activeDeviceId: deviceA,
+      deviceName: 'Phone',
+      takeover: true,
+      queue: [{ id: 'song-1', name: 'Song 1' }],
+      currentIndex: 0,
+      currentTrack: { id: 'song-1', name: 'Song 1' },
+      isPlaying: true,
+      position: 132.4,
+      duration: 240,
+      volume: 0.8,
+      shuffle: false,
+      repeat: 'none'
+    })
+  })
+  assert.equal(takeoverRes.status, 200)
+  assert.equal(sessionDoc.activeDeviceId, deviceA)
+  assert.equal(sessionDoc.position, 132.4)
+})

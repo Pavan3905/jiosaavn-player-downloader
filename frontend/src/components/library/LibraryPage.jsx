@@ -78,9 +78,9 @@ export function LibraryPage({
               </button>
             </div>
 
-            <button type="button" className="library-new-btn" onClick={onCreatePlaylist} aria-label="New playlist">
-              <Plus size={16} />
-              <span>New<span className="library-new-long"> playlist</span></span>
+            <button type="button" className="library-new-btn" onClick={onCreatePlaylist} aria-label="New playlist" title="New playlist">
+              <Plus size={20} />
+              <span className="library-new-text">New<span className="library-new-long"> playlist</span></span>
             </button>
           </div>
         </div>

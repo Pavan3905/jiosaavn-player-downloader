@@ -25,10 +25,14 @@ export function usePlayer({ showToast, persistKey = '' }) {
   const playedIdsRef = useRef(new Set())
   const radioPromiseRef = useRef(null)
   const consecutiveErrorsRef = useRef(0)
+  const pendingSeekTimeRef = useRef(0)
+  const playingWaitersRef = useRef([])
+  const lastPersistSaveRef = useRef(0)
 
   const [queue, setQueue] = useState([])
   const [currentIndex, setCurrentIndex] = useState(-1)
   const [currentTrack, setCurrentTrack] = useState(null)
+  const [restoredPosition, setRestoredPosition] = useState(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [isBuffering, setIsBuffering] = useState(false)
   const [shuffle, setShuffle] = useState(false)
@@ -40,15 +44,68 @@ export function usePlayer({ showToast, persistKey = '' }) {
   const sleepDeadlineRef = useRef(0)
   const fadeRafRef = useRef(0)
 
+  const resolvePlayingWaiters = useCallback((requestId, result) => {
+    const remaining = []
+    for (const waiter of playingWaitersRef.current) {
+      if (waiter.requestId === requestId || !waiter.requestId) {
+        clearTimeout(waiter.timer)
+        waiter.resolve(result)
+      } else {
+        remaining.push(waiter)
+      }
+    }
+    playingWaitersRef.current = remaining
+  }, [])
+
+  const applyPendingSeek = useCallback((audio) => {
+    const target = pendingSeekTimeRef.current
+    if (!(target > 0)) return true
+    if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return false
+    const clamped = Math.min(Math.max(0, audio.duration - 0.35), target)
+    if (Math.abs(audio.currentTime - clamped) > 0.75) {
+      try {
+        audio.currentTime = clamped
+      } catch {}
+    }
+    if (Math.abs(audio.currentTime - clamped) <= 0.85) {
+      pendingSeekTimeRef.current = 0
+      setRestoredPosition(null)
+      return true
+    }
+    return false
+  }, [])
+
+  const getEffectivePosition = useCallback(() => {
+    if (pendingSeekTimeRef.current > 0) return pendingSeekTimeRef.current
+    const t = audioRef.current?.currentTime
+    return Number.isFinite(t) && t >= 0 ? t : 0
+  }, [])
+
   const stateRef = useRef({ queue, currentIndex, currentTrack, repeat, shuffle, volume, playbackRate, sleepTimerMode })
   useEffect(() => {
     stateRef.current = { queue, currentIndex, currentTrack, repeat, shuffle, volume, playbackRate, sleepTimerMode }
   }, [queue, currentIndex, currentTrack, repeat, shuffle, volume, playbackRate, sleepTimerMode])
 
+  const persistSnapshotNow = useCallback((key = persistKey) => {
+    const st = stateRef.current
+    if (!key || !st.currentTrack?.id) return
+    lastPersistSaveRef.current = Date.now()
+    try {
+      localStorage.setItem(key, JSON.stringify({
+        currentIndex: Math.max(0, st.currentIndex),
+        volume: st.volume,
+        position: Math.max(0, Number(getEffectivePosition()) || 0),
+        queue: st.queue.slice(0, 30).map(toRestorableTrack)
+      }))
+    } catch {}
+  }, [getEffectivePosition, persistKey])
+
   useEffect(() => {
     const audio = audioRef.current
     if (!persistKey) {
       playRequestIdRef.current += 1
+      pendingSeekTimeRef.current = 0
+      setRestoredPosition(null)
       audio.pause()
       audio.removeAttribute('src')
       audio.load()
@@ -71,6 +128,9 @@ export function usePlayer({ showToast, persistKey = '' }) {
         setQueue(list)
         setCurrentIndex(idx)
         setCurrentTrack(list[idx])
+        const pos = Math.max(0, Number(saved?.position) || 0)
+        pendingSeekTimeRef.current = pos
+        setRestoredPosition(pos > 0 ? pos : null)
       }
       if (typeof saved?.volume === 'number' && Number.isFinite(saved.volume)) {
         const clamped = Math.max(0, Math.min(1, saved.volume))
@@ -81,15 +141,15 @@ export function usePlayer({ showToast, persistKey = '' }) {
   }, [persistKey])
 
   useEffect(() => {
-    if (!persistKey || !currentTrack?.id) return
-    try {
-      localStorage.setItem(persistKey, JSON.stringify({
-        currentIndex: Math.max(0, currentIndex),
-        volume,
-        queue: queue.slice(0, 30).map(toRestorableTrack)
-      }))
-    } catch {}
-  }, [persistKey, currentTrack, currentIndex, queue, volume])
+    persistSnapshotNow()
+  }, [persistKey, currentTrack, currentIndex, queue, volume, persistSnapshotNow])
+
+  useEffect(() => {
+    if (!persistKey) return undefined
+    const saveNow = () => persistSnapshotNow()
+    window.addEventListener('pagehide', saveNow)
+    return () => window.removeEventListener('pagehide', saveNow)
+  }, [persistKey, persistSnapshotNow])
 
   const buildUrls = useCallback((track) => {
     const urls = []
@@ -99,33 +159,54 @@ export function usePlayer({ showToast, persistKey = '' }) {
     return urls
   }, [])
 
-  const startSource = useCallback(async (url, resumeTime = 0, requestId = playRequestIdRef.current) => {
+  const startSource = useCallback(async (url, resumeTime = 0, requestId = playRequestIdRef.current, options = {}) => {
     const audio = audioRef.current
+    const targetResume = Math.max(0, Number(resumeTime) || 0)
+    pendingSeekTimeRef.current = targetResume
+    setRestoredPosition(targetResume > 0 ? targetResume : null)
     setIsBuffering(true)
     audio.src = url
     audio.playbackRate = stateRef.current.playbackRate || 1
-    audio.onloadedmetadata = resumeTime > 0
-      ? () => {
-          if (audio.src === url && Number.isFinite(audio.duration) && resumeTime < audio.duration) {
-            audio.currentTime = resumeTime
-          }
-          audio.onloadedmetadata = null
-        }
+
+    const waitPromise = options.waitForPlaying
+      ? new Promise((resolve) => {
+          const timer = setTimeout(() => {
+            resolvePlayingWaiters(requestId, { started: false, reason: 'timeout' })
+          }, 12000)
+          playingWaitersRef.current.push({ requestId, resolve, timer })
+        })
       : null
+
     const promise = audio.play()
     playPromiseRef.current = promise
     try {
       await promise
-      if (requestId !== playRequestIdRef.current) return
+      if (requestId !== playRequestIdRef.current) {
+        resolvePlayingWaiters(requestId, { started: false, reason: 'aborted' })
+        return { started: false, reason: 'aborted' }
+      }
       setIsPlaying(true)
       setIsBuffering(false)
+      applyPendingSeek(audio)
+      if (waitPromise) return await waitPromise
+      return { started: true }
     } catch (err) {
-      if (requestId === playRequestIdRef.current && err.name !== 'AbortError') {
+      if (requestId === playRequestIdRef.current && err?.name !== 'AbortError') {
         setIsPlaying(false)
         setIsBuffering(false)
+        if (options.silentAutoplayFallback && err?.name === 'NotAllowedError') {
+          pendingSeekTimeRef.current = targetResume
+          setRestoredPosition(targetResume > 0 ? targetResume : null)
+          resolvePlayingWaiters(requestId, { started: false, reason: 'blocked' })
+          return { started: false, reason: 'blocked' }
+        }
+        resolvePlayingWaiters(requestId, { started: false, reason: 'error' })
+        return { started: false, reason: 'error' }
       }
+      resolvePlayingWaiters(requestId, { started: false, reason: 'aborted' })
+      return { started: false, reason: 'aborted' }
     }
-  }, [])
+  }, [applyPendingSeek, resolvePlayingWaiters])
 
   const fetchSimilarTracks = useCallback(async (seedTrack, existingList = []) => {
     if (!seedTrack?.id) return []
@@ -192,10 +273,11 @@ export function usePlayer({ showToast, persistKey = '' }) {
     return req
   }, [fetchSimilarTracks])
 
-  const playAtIndex = useCallback(async (idx, customQueue = null, resumeTime = 0) => {
+  const playAtIndex = useCallback(async (idx, customQueue = null, resumeTime = 0, options = {}) => {
     const list = customQueue || stateRef.current.queue
-    if (idx < 0 || idx >= list.length) return
+    if (idx < 0 || idx >= list.length) return { started: false, reason: 'invalid' }
     const requestId = ++playRequestIdRef.current
+    resolvePlayingWaiters(null, { started: false, reason: 'aborted' })
     const track = list[idx]
 
     playedIdsRef.current.add(track.id)
@@ -215,25 +297,25 @@ export function usePlayer({ showToast, persistKey = '' }) {
       setIsBuffering(true)
       try {
         await resolveTrackDetails(track)
-        if (requestId !== playRequestIdRef.current) return
+        if (requestId !== playRequestIdRef.current) return { started: false, reason: 'aborted' }
         urls = buildUrls(track)
       } catch (err) {
-        if (requestId !== playRequestIdRef.current) return
+        if (requestId !== playRequestIdRef.current) return { started: false, reason: 'aborted' }
         setIsBuffering(false)
-        showToast(err.message || 'Could not resolve audio stream', true)
-        return
+        if (!options.silentAutoplayFallback) showToast(err.message || 'Could not resolve audio stream', true)
+        return { started: false, reason: 'error' }
       }
     }
 
-    if (requestId !== playRequestIdRef.current) return
+    if (requestId !== playRequestIdRef.current) return { started: false, reason: 'aborted' }
     if (!urls.length) {
       setIsBuffering(false)
-      showToast('Audio stream unavailable', true)
-      return
+      if (!options.silentAutoplayFallback) showToast('Audio stream unavailable', true)
+      return { started: false, reason: 'error' }
     }
 
     fallbackRef.current = { urls, index: 0, requestId }
-    const playPromise = startSource(urls[0], resumeTime > 0 ? resumeTime : 0, requestId)
+    const startResult = await startSource(urls[0], resumeTime > 0 ? resumeTime : 0, requestId, options)
 
     const upcoming = list[idx + 1]
     if (upcoming && !upcoming.detailsLoaded) {
@@ -248,25 +330,30 @@ export function usePlayer({ showToast, persistKey = '' }) {
       replenishRadio(list[list.length - 1] || track)
     }
 
-    await playPromise
-  }, [buildUrls, replenishRadio, showToast, startSource])
+    return startResult
+  }, [buildUrls, replenishRadio, resolvePlayingWaiters, showToast, startSource])
 
-  const playQueue = useCallback((tracks, startIndex = 0, resumeTime = 0) => {
+  const playQueue = useCallback((tracks, startIndex = 0, resumeTime = 0, options = {}) => {
     setQueue(tracks)
-    playAtIndex(startIndex, tracks, resumeTime)
+    return playAtIndex(startIndex, tracks, resumeTime, options)
   }, [playAtIndex])
 
   const togglePlayPause = useCallback(() => {
     const audio = audioRef.current
     if (!audio.src) {
       const targetIdx = stateRef.current.currentIndex >= 0 ? stateRef.current.currentIndex : 0
-      if (stateRef.current.queue.length > targetIdx) playAtIndex(targetIdx)
+      if (stateRef.current.queue.length > targetIdx) {
+        playAtIndex(targetIdx, null, pendingSeekTimeRef.current || 0)
+      }
       return
     }
     if (audio.paused) {
       playPromiseRef.current = audio.play()
       playPromiseRef.current
-        .then(() => setIsPlaying(true))
+        .then(() => {
+          setIsPlaying(true)
+          applyPendingSeek(audio)
+        })
         .catch((err) => {
           if (err.name !== 'AbortError') showToast('Could not resume playback', true)
         })
@@ -274,7 +361,7 @@ export function usePlayer({ showToast, persistKey = '' }) {
       audio.pause()
       setIsPlaying(false)
     }
-  }, [playAtIndex, showToast])
+  }, [applyPendingSeek, playAtIndex, showToast])
 
   const playNext = useCallback(async () => {
     const { queue: q, currentIndex: cIdx, shuffle: shuf, repeat: rep } = stateRef.current
@@ -333,7 +420,41 @@ export function usePlayer({ showToast, persistKey = '' }) {
   }, [playAtIndex])
 
   const seek = useCallback((time) => {
-    if (Number.isFinite(time)) audioRef.current.currentTime = Math.max(0, time)
+    if (!Number.isFinite(time)) return
+    const next = Math.max(0, time)
+    const audio = audioRef.current
+    if (!audio.src) {
+      pendingSeekTimeRef.current = next
+      setRestoredPosition(next > 0 ? next : null)
+      persistSnapshotNow()
+      return
+    }
+    audio.currentTime = next
+    persistSnapshotNow()
+  }, [persistSnapshotNow])
+
+  const fadeOutAndPause = useCallback((durationMs = 220) => {
+    const audio = audioRef.current
+    cancelAnimationFrame(fadeRafRef.current)
+    if (!audio || audio.paused) {
+      setIsPlaying(false)
+      return
+    }
+    const startVol = audio.volume
+    const start = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    const step = () => {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      const t = Math.min(1, (now - start) / Math.max(60, durationMs))
+      if (t < 1 && !audio.paused) {
+        audio.volume = startVol * Math.max(0, 1 - t)
+        fadeRafRef.current = requestAnimationFrame(step)
+      } else {
+        audio.pause()
+        audio.volume = stateRef.current.volume
+        setIsPlaying(false)
+      }
+    }
+    fadeRafRef.current = requestAnimationFrame(step)
   }, [])
 
   const changeVolume = useCallback((vol) => {
@@ -455,10 +576,13 @@ export function usePlayer({ showToast, persistKey = '' }) {
     }
 
     const currentTrack = restoredTrack || restoredQueue[restoredIndex] || null
+    const restoredPos = Math.max(0, Number(snapshot.position) || 0)
     const audio = audioRef.current
     audio.pause()
     audio.removeAttribute('src')
     audio.load()
+    pendingSeekTimeRef.current = restoredPos
+    setRestoredPosition(restoredPos > 0 ? restoredPos : null)
     setIsPlaying(false)
     setIsBuffering(false)
 
@@ -474,6 +598,12 @@ export function usePlayer({ showToast, persistKey = '' }) {
       audio.volume = restoredVolume
       stateRef.current.volume = restoredVolume
       setVolume(restoredVolume)
+    }
+    if (typeof snapshot.playbackRate === 'number' && Number.isFinite(snapshot.playbackRate)) {
+      const validRate = Math.max(0.5, Math.min(2, snapshot.playbackRate))
+      audio.playbackRate = validRate
+      stateRef.current.playbackRate = validRate
+      setPlaybackRate(validRate)
     }
     if (typeof snapshot.shuffle === 'boolean') {
       stateRef.current.shuffle = snapshot.shuffle
@@ -572,10 +702,10 @@ export function usePlayer({ showToast, persistKey = '' }) {
     return () => clearInterval(id)
   }, [sleepTimerMode, showToast])
 
-  const actionsRef = useRef({ playNext, playPrev, togglePlayPause, seek, showToast, startSource })
+  const actionsRef = useRef({ playNext, playPrev, togglePlayPause, seek, showToast, startSource, applyPendingSeek, resolvePlayingWaiters, persistSnapshotNow })
   useEffect(() => {
-    actionsRef.current = { playNext, playPrev, togglePlayPause, seek, showToast, startSource }
-  }, [playNext, playPrev, togglePlayPause, seek, showToast, startSource])
+    actionsRef.current = { playNext, playPrev, togglePlayPause, seek, showToast, startSource, applyPendingSeek, resolvePlayingWaiters, persistSnapshotNow }
+  }, [playNext, playPrev, togglePlayPause, seek, showToast, startSource, applyPendingSeek, resolvePlayingWaiters, persistSnapshotNow])
 
   useEffect(() => {
     const audio = audioRef.current
@@ -597,18 +727,41 @@ export function usePlayer({ showToast, persistKey = '' }) {
     }
 
     const onWaiting = () => setIsBuffering(true)
-    const onCanPlay = () => setIsBuffering(false)
+    const onCanPlay = () => {
+      setIsBuffering(false)
+      actionsRef.current.applyPendingSeek(audio)
+    }
+    const onLoadedMetadata = () => {
+      actionsRef.current.applyPendingSeek(audio)
+      syncMediaPosition()
+    }
+    const onSeeked = () => {
+      actionsRef.current.applyPendingSeek(audio)
+      syncMediaPosition()
+      if (!audio.paused && !pendingSeekTimeRef.current) {
+        actionsRef.current.resolvePlayingWaiters(playRequestIdRef.current, { started: true })
+      }
+    }
+    const onTimeUpdate = () => {
+      if (!audio.paused && Date.now() - lastPersistSaveRef.current > 2000) {
+        actionsRef.current.persistSnapshotNow()
+      }
+    }
     const onPlaying = () => {
       consecutiveErrorsRef.current = 0
+      const settled = actionsRef.current.applyPendingSeek(audio)
       setIsPlaying(true)
       setIsBuffering(false)
       syncMediaPosition()
+      if (settled) {
+        actionsRef.current.resolvePlayingWaiters(playRequestIdRef.current, { started: true })
+      }
 
       cancelAnimationFrame(fadeRafRef.current)
       const targetVol = stateRef.current.volume
-      if (audio.currentTime < 0.8 && stateRef.current.sleepTimerMode === null && typeof requestAnimationFrame !== 'undefined') {
+      if (stateRef.current.sleepTimerMode === null && typeof requestAnimationFrame !== 'undefined') {
         const start = performance.now()
-        const dur = 380
+        const dur = audio.currentTime < 0.8 ? 320 : 200
         audio.volume = targetVol * 0.25
         const step = (now) => {
           const t = Math.min(1, (now - start) / dur)
@@ -626,6 +779,7 @@ export function usePlayer({ showToast, persistKey = '' }) {
       cancelAnimationFrame(fadeRafRef.current)
       setIsPlaying(false)
       syncMediaPosition()
+      actionsRef.current.persistSnapshotNow()
     }
     const onEnded = () => {
       setIsBuffering(false)
@@ -650,9 +804,14 @@ export function usePlayer({ showToast, persistKey = '' }) {
       if (fb.requestId !== playRequestIdRef.current) return
       if (fb.index + 1 < fb.urls.length) {
         fb.index += 1
-        actionsRef.current.startSource(fb.urls[fb.index], audio.currentTime || 0, fb.requestId)
+        actionsRef.current.startSource(
+          fb.urls[fb.index],
+          pendingSeekTimeRef.current || audio.currentTime || 0,
+          fb.requestId
+        )
         return
       }
+      actionsRef.current.resolvePlayingWaiters(fb.requestId, { started: false, reason: 'error' })
       consecutiveErrorsRef.current += 1
       if (stateRef.current.queue.length > 1 && consecutiveErrorsRef.current < 3) {
         actionsRef.current.playNext()
@@ -670,9 +829,10 @@ export function usePlayer({ showToast, persistKey = '' }) {
     audio.addEventListener('pause', onPause)
     audio.addEventListener('ended', onEnded)
     audio.addEventListener('error', onError)
-    audio.addEventListener('loadedmetadata', syncMediaPosition)
+    audio.addEventListener('loadedmetadata', onLoadedMetadata)
     audio.addEventListener('durationchange', syncMediaPosition)
-    audio.addEventListener('seeked', syncMediaPosition)
+    audio.addEventListener('seeked', onSeeked)
+    audio.addEventListener('timeupdate', onTimeUpdate)
 
     return () => {
       audio.removeEventListener('loadstart', onWaiting)
@@ -682,9 +842,10 @@ export function usePlayer({ showToast, persistKey = '' }) {
       audio.removeEventListener('pause', onPause)
       audio.removeEventListener('ended', onEnded)
       audio.removeEventListener('error', onError)
-      audio.removeEventListener('loadedmetadata', syncMediaPosition)
+      audio.removeEventListener('loadedmetadata', onLoadedMetadata)
       audio.removeEventListener('durationchange', syncMediaPosition)
-      audio.removeEventListener('seeked', syncMediaPosition)
+      audio.removeEventListener('seeked', onSeeked)
+      audio.removeEventListener('timeupdate', onTimeUpdate)
     }
   }, [])
 
@@ -747,6 +908,7 @@ export function usePlayer({ showToast, persistKey = '' }) {
     setQueue,
     currentIndex,
     currentTrack,
+    restoredPosition,
     isPlaying,
     isBuffering,
     shuffle,
@@ -755,9 +917,11 @@ export function usePlayer({ showToast, persistKey = '' }) {
     playbackRate,
     sleepTimerMode,
     sleepRemainingSec,
+    getEffectivePosition,
     playAtIndex,
     playQueue,
     togglePlayPause,
+    fadeOutAndPause,
     playNext,
     playPrev,
     seek,

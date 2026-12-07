@@ -2,7 +2,6 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 import { apiReference } from '@scalar/hono-api-reference';
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
-import { prettyJSON } from 'hono/pretty-json';
 import { compress } from 'hono/compress';
 import { AlbumController, ArtistController, SearchController, SongController } from './modules/index.js';
 import { PlaylistController } from './modules/playlists/controllers/index.js';
@@ -263,7 +262,6 @@ export class App {
     initializeGlobalMiddlewares() {
         this.app.use(compress());
         this.app.use(logger());
-        this.app.use(prettyJSON());
         this.app.use(cors());
         this.app.use(rateLimiter);
 

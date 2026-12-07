@@ -51,7 +51,10 @@ const PlaybackStateSchema = z.object({
     duration: z.number().finite().nonnegative().max(86400),
     volume: z.number().min(0).max(1),
     shuffle: z.boolean(),
-    repeat: z.enum(['none', 'all', 'one'])
+    repeat: z.enum(['none', 'all', 'one']),
+    playbackRate: z.number().min(0.5).max(2).optional(),
+    transferId: z.string().uuid().optional(),
+    takeover: z.boolean().optional()
 });
 const DeviceSchema = z.object({
     deviceId: z.string().uuid(),
@@ -60,7 +63,7 @@ const DeviceSchema = z.object({
 });
 const ControlCommandSchema = z.object({
     targetDeviceId: z.string().uuid(),
-    kind: z.enum(['toggle', 'next', 'previous', 'seek', 'shuffle', 'repeat', 'volume', 'setQueue', 'playQueue', 'transfer']),
+    kind: z.enum(['toggle', 'next', 'previous', 'seek', 'shuffle', 'repeat', 'volume', 'setQueue', 'playQueue', 'transfer', 'cancelTransfer']),
     payload: z.object({
         seconds: z.number().finite().nonnegative().max(86400).optional(),
         volume: z.number().min(0).max(1).optional(),
@@ -71,8 +74,13 @@ const ControlCommandSchema = z.object({
         shuffle: z.boolean().optional(),
         enabled: z.boolean().optional(),
         repeat: z.enum(['none', 'all', 'one']).optional(),
+        playbackRate: z.number().min(0.5).max(2).optional(),
         track: TrackSnapshotSchema.optional(),
-        deviceName: z.string().min(1).max(80).optional()
+        deviceName: z.string().min(1).max(80).optional(),
+        transferId: z.string().uuid().optional(),
+        fromDeviceId: z.string().uuid().optional(),
+        sentAt: z.number().finite().positive().optional(),
+        reason: z.string().max(120).optional()
     }).default({})
 });
 
@@ -237,34 +245,53 @@ export const createLibraryRoutes = ({
         const db = await getDatabase();
         const now = new Date();
         const playback = db.collection('playback_sessions');
-        const { activeDeviceId, deviceName, ...state } = parsed.data;
-        const current = await playback.findOne({ _id: user.uid });
-        const isTransferClaim = current?.pendingTransferDeviceId === activeDeviceId && current?.pendingTransferUntil?.getTime?.() > now.getTime();
-        const filter = {
-            _id: user.uid,
-            $or: [
-                { activeDeviceId },
-                { activeUntil: { $lte: now } },
-                { activeDeviceId: { $exists: false } },
-                { pendingTransferDeviceId: activeDeviceId, pendingTransferUntil: { $gt: now } }
-            ]
-        };
+        const { activeDeviceId, deviceName, transferId, takeover, ...state } = parsed.data;
+        const isClaim = Boolean(transferId || takeover);
+        const filter = takeover
+            ? { _id: user.uid }
+            : {
+                _id: user.uid,
+                $or: [
+                    { activeDeviceId },
+                    { activeUntil: { $lte: now } },
+                    { activeDeviceId: { $exists: false } },
+                    { pendingTransferDeviceId: activeDeviceId, pendingTransferUntil: { $gt: now } }
+                ]
+            };
         try {
+            const update = {
+                $set: {
+                    activeDeviceId,
+                    deviceName,
+                    ...state,
+                    updatedAt: now,
+                    activeUntil: new Date(now.getTime() + 30_000),
+                    ...(transferId ? { lastTransferAckId: transferId } : {})
+                }
+            };
+            if (isClaim) {
+                update.$unset = {
+                    pendingTransferDeviceId: '',
+                    pendingTransferFromDeviceId: '',
+                    pendingTransferId: '',
+                    pendingTransferUntil: ''
+                };
+            }
             const result = await playback.findOneAndUpdate(
                 filter,
-                {
-                    $set: {
-                        activeDeviceId,
-                        deviceName,
-                        ...state,
-                        updatedAt: now,
-                        activeUntil: new Date(now.getTime() + 30_000)
-                    },
-                    ...(isTransferClaim ? { $unset: { pendingTransferDeviceId: '', pendingTransferUntil: '' } } : {})
-                },
+                update,
                 { upsert: true, returnDocument: 'after' }
             );
-            return c.json({ success: true, data: { updatedAt: result?.updatedAt || now } });
+            return c.json({
+                success: true,
+                data: {
+                    updatedAt: result?.updatedAt || now,
+                    serverTime: now.getTime(),
+                    activeDeviceId: result?.activeDeviceId || activeDeviceId,
+                    pendingTransferDeviceId: result?.pendingTransferDeviceId || null,
+                    pendingTransferId: result?.pendingTransferId || null
+                }
+            });
         } catch (error) {
             if (error?.code === 11000) {
                 return c.json({ success: false, code: 'DEVICE_ACTIVE_ELSEWHERE', message: 'Playback is active on another device' }, 409);
@@ -281,20 +308,44 @@ export const createLibraryRoutes = ({
         const db = await getDatabase();
         const sessions = db.collection('playback_sessions');
         const now = new Date();
-        const session = await sessions.findOne({ _id: user.uid, activeUntil: { $gt: now } });
+        const { targetDeviceId, kind, payload } = parsed.data;
+
+        const [session, target] = await Promise.all([
+            sessions.findOne({ _id: user.uid, activeUntil: { $gt: now } }),
+            kind === 'transfer'
+                ? db.collection('playback_devices').findOne({
+                    userId: user.uid,
+                    deviceId: targetDeviceId,
+                    lastSeenAt: { $gt: new Date(now.getTime() - 45_000) }
+                })
+                : Promise.resolve(null)
+        ]);
         if (!session) return c.json({ success: false, code: 'NO_ACTIVE_DEVICE', message: 'No active player is connected' }, 409);
 
-        const { targetDeviceId, kind, payload } = parsed.data;
         if (kind === 'transfer') {
-            const target = await db.collection('playback_devices').findOne({
-                userId: user.uid,
-                deviceId: targetDeviceId,
-                lastSeenAt: { $gt: new Date(now.getTime() - 45_000) }
-            });
             if (!target) return c.json({ success: false, code: 'DEVICE_OFFLINE', message: 'That device is no longer available' }, 409);
             await sessions.updateOne(
                 { _id: user.uid, activeDeviceId: session.activeDeviceId },
-                { $set: { pendingTransferDeviceId: targetDeviceId, pendingTransferUntil: new Date(now.getTime() + 30_000) } }
+                {
+                    $set: {
+                        pendingTransferDeviceId: targetDeviceId,
+                        pendingTransferFromDeviceId: session.activeDeviceId,
+                        pendingTransferId: payload.transferId || null,
+                        pendingTransferUntil: new Date(now.getTime() + 15_000)
+                    }
+                }
+            );
+        } else if (kind === 'cancelTransfer') {
+            await sessions.updateOne(
+                { _id: user.uid },
+                {
+                    $unset: {
+                        pendingTransferDeviceId: '',
+                        pendingTransferFromDeviceId: '',
+                        pendingTransferId: '',
+                        pendingTransferUntil: ''
+                    }
+                }
             );
         } else if (targetDeviceId !== session.activeDeviceId) {
             return c.json({ success: false, code: 'DEVICE_NOT_ACTIVE', message: 'Playback is active on another device' }, 409);
