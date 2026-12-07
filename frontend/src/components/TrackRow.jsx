@@ -1,6 +1,6 @@
 import React, { memo } from 'react'
 import { Play, Pause, Download, Loader2, ListPlus, ListStart, Check, Heart, FolderPlus, X, MoreHorizontal } from 'lucide-react'
-import { formatDuration, FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
+import { coverUrl, formatDuration, FALLBACK_COVER, handleImageError } from '../utils/helpers.js'
 
 export const TrackRow = memo(function TrackRow({
   track,
@@ -48,11 +48,13 @@ export const TrackRow = memo(function TrackRow({
         </button>
       </div>
 
-      <button type="button" className="track-main" onClick={() => onPlay(track, index)} aria-label={`Play ${track.name} by ${track.artist}`}>
+      <button type="button" className="track-main" onClick={() => onPlay(track, index)}>
         <img
           className="track-thumb"
-          src={track.image || FALLBACK_COVER}
-          alt={`${track.name} artwork`}
+          src={coverUrl(track.image, 150) || FALLBACK_COVER}
+          alt=""
+          width="42"
+          height="42"
           loading="lazy"
           decoding="async"
           onError={handleImageError}

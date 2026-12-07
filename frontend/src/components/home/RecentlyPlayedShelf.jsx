@@ -1,6 +1,6 @@
 import React, { useRef } from 'react'
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react'
-import { FALLBACK_COVER, handleImageError } from '../../utils/helpers.js'
+import { coverUrl, FALLBACK_COVER, handleImageError } from '../../utils/helpers.js'
 
 export function RecentlyPlayedShelf({
   entries = [],
@@ -69,8 +69,10 @@ export function RecentlyPlayedShelf({
                 >
                   <img
                     className="card-cover"
-                    src={entry.artworkUrl || FALLBACK_COVER}
+                    src={coverUrl(entry.artworkUrl, 250) || FALLBACK_COVER}
                     alt=""
+                    width="200"
+                    height="200"
                     loading="lazy"
                     decoding="async"
                     onError={handleImageError}

@@ -1,4 +1,6 @@
-import { cleanLyrics, createLrcFile, getAudioCandidates, normalizeTrack, apiUrl } from './helpers.js'
+import { cleanLyrics, createLrcFile, getAudioCandidates, apiUrl, resolveTrackDetails } from './helpers.js'
+
+export { resolveTrackDetails }
 
 function readAtoms(bytes, start, end) {
   const atoms = []
@@ -217,39 +219,6 @@ function tagMp4InWorker(audioBytes, metadata) {
       reject(error)
     }
   })
-}
-
-const pendingTrackDetails = new Map()
-
-export async function resolveTrackDetails(track) {
-  if (track.detailsLoaded) return track
-  const pending = pendingTrackDetails.get(track.id)
-  if (pending) {
-    const details = await pending
-    Object.assign(track, details)
-    return track
-  }
-
-  const request = (async () => {
-    const response = await fetch(apiUrl('/api/songs/' + encodeURIComponent(track.id)))
-    if (!response.ok) throw new Error('Song details could not be loaded (' + response.status + ').')
-    const json = await response.json()
-    const fullItem = json.data && json.data[0]
-    const details = fullItem && normalizeTrack(fullItem)
-    if (!details || !details.downloadUrl.length) throw new Error('No audio stream is available for this song.')
-    return { ...details, detailsLoaded: true }
-  })()
-
-  pendingTrackDetails.set(track.id, request)
-  try {
-    const details = await request
-    Object.assign(track, details)
-    return track
-  } finally {
-    if (pendingTrackDetails.get(track.id) === request) {
-      pendingTrackDetails.delete(track.id)
-    }
-  }
 }
 
 export async function downloadTrackWithMetadata(track, lyricsMode = 'embed', onProgress = () => {}, quality = '320kbps', signal) {

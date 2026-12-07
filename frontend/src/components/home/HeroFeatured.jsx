@@ -8,7 +8,7 @@ import {
   Play,
   Shuffle
 } from 'lucide-react'
-import { decodeHtmlEntities, FALLBACK_COVER, formatDuration, handleImageError } from '../../utils/helpers.js'
+import { coverUrl, decodeHtmlEntities, FALLBACK_COVER, formatDuration, handleImageError } from '../../utils/helpers.js'
 
 export function HeroFeatured({
   items = [],
@@ -23,11 +23,49 @@ export function HeroFeatured({
   const slides = items.slice(0, 5)
   const [index, setIndex] = useState(0)
   const [isHovering, setIsHovering] = useState(false)
+  const [ambientSrc, setAmbientSrc] = useState('')
+  const [ambientReady, setAmbientReady] = useState(false)
   const touchStartXRef = useRef(0)
+
+  const activeSlide = slides[index] || slides[0]
+  const rawCover =
+    (Array.isArray(activeSlide?.image) && activeSlide.image.at(-1)?.url) ||
+    (typeof activeSlide?.image === 'string' ? activeSlide.image : '') ||
+    FALLBACK_COVER
+  const ambientThumb = coverUrl(rawCover, 150) || FALLBACK_COVER
 
   useEffect(() => {
     setIndex(0)
   }, [slides.length, slides[0]?.id])
+
+  useEffect(() => {
+    if (!slides.length || !ambientThumb) {
+      setAmbientSrc('')
+      setAmbientReady(false)
+      return undefined
+    }
+    let alive = true
+    setAmbientReady(false)
+    const img = new Image()
+    img.decoding = 'async'
+    img.onload = () => {
+      if (!alive) return
+      setAmbientSrc(ambientThumb)
+      requestAnimationFrame(() => {
+        if (alive) setAmbientReady(true)
+      })
+    }
+    img.onerror = () => {
+      if (alive) setAmbientReady(false)
+    }
+    const timer = setTimeout(() => {
+      if (alive) img.src = ambientThumb
+    }, 80)
+    return () => {
+      alive = false
+      clearTimeout(timer)
+    }
+  }, [ambientThumb, slides.length])
 
   useEffect(() => {
     if (slides.length <= 1 || isHovering) return undefined
@@ -46,10 +84,7 @@ export function HeroFeatured({
 
   const active = slides[index] || slides[0]
   const type = active.cardType || 'playlists'
-  const cover =
-    (Array.isArray(active.image) && active.image.at(-1)?.url) ||
-    (typeof active.image === 'string' ? active.image : '') ||
-    FALLBACK_COVER
+  const cover = coverUrl(rawCover, 500) || FALLBACK_COVER
   const title = decodeHtmlEntities(active.name || active.title || 'Featured Playlist')
   const kicker =
     type === 'albums'
@@ -93,9 +128,9 @@ export function HeroFeatured({
     >
       <div className="hero-ambient-wrap" aria-hidden="true">
         <div
-          key={cover}
-          className="hero-ambient-img"
-          style={{ backgroundImage: `url("${cover}")` }}
+          key={ambientSrc || cover}
+          className={`hero-ambient-img ${ambientReady ? 'is-ready' : ''}`}
+          style={ambientSrc ? { backgroundImage: `url("${ambientSrc}")` } : undefined}
         />
         <div className="hero-ambient-gradient" />
       </div>
@@ -110,6 +145,11 @@ export function HeroFeatured({
           <img
             src={cover}
             alt=""
+            width="224"
+            height="224"
+            loading="eager"
+            fetchpriority="high"
+            decoding="async"
             className="hero-cover-img"
             onError={handleImageError}
           />

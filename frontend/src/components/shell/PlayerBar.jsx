@@ -1,4 +1,4 @@
-import React, { useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   FileText,
   Heart,
@@ -17,7 +17,7 @@ import {
   VolumeX
 } from 'lucide-react'
 import { useAudioTime } from '../../utils/useAudioTime.js'
-import { FALLBACK_COVER, formatDuration, handleImageError } from '../../utils/helpers.js'
+import { coverUrl, FALLBACK_COVER, formatDuration, handleImageError } from '../../utils/helpers.js'
 import { MarqueeText } from '../MarqueeText.jsx'
 
 export function PlayerBar({
@@ -43,12 +43,47 @@ export function PlayerBar({
   onOpenNowPlaying,
   onOpenLyrics,
   onOpenQueue,
-  onGoToArtist
+  onGoToArtist,
+  onPreloadNowPlaying
 }) {
   const audioTime = useAudioTime(audioRef, Boolean(currentTrack))
   const barRef = useRef(null)
   const draggingRef = useRef(false)
   const touchRef = useRef({ x: 0, y: 0, t: 0, skip: false })
+  const [ambientSrc, setAmbientSrc] = useState('')
+  const [ambientReady, setAmbientReady] = useState(false)
+
+  const rawArtwork = currentTrack?.image || FALLBACK_COVER
+  const thumbArtwork = coverUrl(rawArtwork, 150) || FALLBACK_COVER
+
+  useEffect(() => {
+    if (!currentTrack || !thumbArtwork) {
+      setAmbientSrc('')
+      setAmbientReady(false)
+      return undefined
+    }
+    let alive = true
+    setAmbientReady(false)
+    const img = new Image()
+    img.decoding = 'async'
+    img.onload = () => {
+      if (!alive) return
+      setAmbientSrc(thumbArtwork)
+      requestAnimationFrame(() => {
+        if (alive) setAmbientReady(true)
+      })
+    }
+    img.onerror = () => {
+      if (alive) setAmbientReady(false)
+    }
+    const timer = setTimeout(() => {
+      if (alive) img.src = thumbArtwork
+    }, 80)
+    return () => {
+      alive = false
+      clearTimeout(timer)
+    }
+  }, [currentTrack?.id, thumbArtwork])
 
   if (!currentTrack) return null
 
@@ -56,7 +91,7 @@ export function PlayerBar({
   const duration = Number.isFinite(durationOverride) ? durationOverride : audioTime.duration
 
   const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
-  const artwork = currentTrack.image || FALLBACK_COVER
+  const artwork = thumbArtwork
   const volPct = Math.round(Math.max(0, Math.min(1, volume)) * 100)
 
   const calcPct = (clientX) => {
@@ -110,8 +145,20 @@ export function PlayerBar({
   }
 
   return (
-    <footer className="player-bar" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-      <div className="player-bar-ambient" style={{ backgroundImage: `url(${artwork})` }} aria-hidden="true" />
+    <footer
+      className="player-bar"
+      onPointerEnter={onPreloadNowPlaying}
+      onTouchStart={(e) => {
+        onPreloadNowPlaying?.()
+        onTouchStart(e)
+      }}
+      onTouchEnd={onTouchEnd}
+    >
+      <div
+        className={`player-bar-ambient ${ambientReady ? 'is-ready' : ''}`}
+        style={ambientSrc ? { backgroundImage: `url(${ambientSrc})` } : undefined}
+        aria-hidden="true"
+      />
       <div className="mini-edge-progress" aria-hidden="true">
         <div className="mini-edge-progress-fill" style={{ width: `${pct}%` }} />
       </div>
@@ -124,10 +171,27 @@ export function PlayerBar({
           onClick={onOpenNowPlaying}
           aria-label={`Open Now Playing: ${currentTrack.name}`}
         >
-          <img className="player-bar-cover" src={artwork} alt="" onError={handleImageError} />
+          <img
+            className="player-bar-cover"
+            src={artwork}
+            alt=""
+            width="56"
+            height="56"
+            decoding="async"
+            onError={handleImageError}
+          />
         </button>
 
         <div className="player-bar-meta">
+          <button type="button" className="player-bar-meta-btn" onClick={onOpenNowPlaying}>
+            <span className="player-bar-title-text">
+              <MarqueeText text={currentTrack.name} className="player-bar-marquee" />
+            </span>
+            <span className="player-bar-artist-text">
+              <MarqueeText text={currentTrack.artist} className="player-bar-marquee" />
+            </span>
+          </button>
+
           <button type="button" className="player-bar-title" onClick={onOpenNowPlaying} title={currentTrack.name}>
             <MarqueeText text={currentTrack.name} className="player-bar-marquee" />
           </button>

@@ -11,10 +11,6 @@ import { Shelf } from './home/Shelf.jsx'
 import { PlaylistCard } from './home/PlaylistCard.jsx'
 import { TrackRow } from './TrackRow.jsx'
 import { CollectionHero } from './CollectionHero.jsx'
-import { PlaylistModal } from './PlaylistModal.jsx'
-import { FullScreenPlayer } from './FullScreenPlayer.jsx'
-import { DevicePicker } from './DevicePicker.jsx'
-import { ShortcutsModal } from './now-playing/ShortcutsModal.jsx'
 import { usePlayer } from '../hooks/usePlayer.js'
 import { useAuthLibrary } from '../hooks/useAuthLibrary.js'
 import { useHistory } from '../hooks/useHistory.js'
@@ -29,8 +25,20 @@ import {
   handleImageError,
   normalizeTrack
 } from '../utils/helpers.js'
-import { downloadTrackWithMetadata } from '../utils/audioTagger.js'
 
+const loadFullScreenPlayer = () => import('./FullScreenPlayer.jsx')
+const LazyFullScreenPlayer = lazy(() =>
+  loadFullScreenPlayer().then((m) => ({ default: m.FullScreenPlayer }))
+)
+const LazyDevicePicker = lazy(() =>
+  import('./DevicePicker.jsx').then((m) => ({ default: m.DevicePicker }))
+)
+const LazyPlaylistModal = lazy(() =>
+  import('./PlaylistModal.jsx').then((m) => ({ default: m.PlaylistModal }))
+)
+const LazyShortcutsModal = lazy(() =>
+  import('./now-playing/ShortcutsModal.jsx').then((m) => ({ default: m.ShortcutsModal }))
+)
 const LazyLibraryPage = lazy(() =>
   import('./library/LibraryPage.jsx').then((m) => ({ default: m.LibraryPage }))
 )
@@ -52,8 +60,36 @@ const HOME_CLIENT_TTL_MS = 2 * 60 * 1000
 const LANG_CACHE_TTL_MS = 5 * 60 * 1000
 const SIDEBAR_STORAGE_KEY = 'music:sidebar-collapsed'
 const LANG_STORAGE_KEY = 'music:home-lang'
+const HOME_PERSIST_KEY = 'music:home-cache:v1'
 const MEDIA_ORIGINS = ['https://c.saavncdn.com', 'https://aac.saavncdn.com']
-let sharedHomeCache = null
+
+function readPersistedHomeCache() {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(HOME_PERSIST_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed?.shelves) || !parsed.shelves.length) return null
+    return { shelves: parsed.shelves, ts: Number(parsed.ts) || 0 }
+  } catch {
+    return null
+  }
+}
+
+function writePersistedHomeCache(cache) {
+  if (typeof window === 'undefined' || !Array.isArray(cache?.shelves)) return
+  try {
+    window.localStorage.setItem(HOME_PERSIST_KEY, JSON.stringify({
+      ts: cache.ts || Date.now(),
+      shelves: cache.shelves.slice(0, 12).map((s) => ({
+        ...s,
+        items: Array.isArray(s.items) ? s.items.slice(0, 14) : []
+      }))
+    }))
+  } catch {}
+}
+
+let sharedHomeCache = readPersistedHomeCache()
 
 function resolveInitialLang(params) {
   const urlLang = (params.get('lang') || '').trim().toLowerCase()
@@ -160,7 +196,7 @@ export default function WorkspaceShell({
   const [searchQuery, setSearchQuery] = useState(initQ)
   const [searchType, setSearchType] = useState(initType)
   const [songSort, setSongSort] = useState('smart')
-  const [homeShelves, setHomeShelves] = useState([])
+  const [homeShelves, setHomeShelves] = useState(() => homeCacheRef.current?.shelves || [])
   const [homeLang, setHomeLang] = useState(() => resolveInitialLang(initialParams))
   const [langFeed, setLangFeed] = useState(null)
   const [isLoadingLang, setIsLoadingLang] = useState(false)
@@ -177,7 +213,7 @@ export default function WorkspaceShell({
   const [page, setPage] = useState(0)
   const [totalResults, setTotalResults] = useState(0)
   const [hasMore, setHasMore] = useState(false)
-  const [isLoading, setIsLoading] = useState(true)
+  const [isLoading, setIsLoading] = useState(() => !(homeCacheRef.current?.shelves?.length))
   const [isSearching, setIsSearching] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [downloadingIds, setDownloadingIds] = useState(() => new Set())
@@ -186,12 +222,18 @@ export default function WorkspaceShell({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readInitialSidebarCollapsed)
   const [collectionFilter, setCollectionFilter] = useState('')
   const [isFullScreen, setIsFullScreen] = useState(false)
+  const [playerMounted, setPlayerMounted] = useState(false)
   const [fsTab, setFsTab] = useState('artwork')
   const [playbackContext, setPlaybackContext] = useState({ type: 'queue', id: '', name: '' })
   const [playlistModal, setPlaylistModal] = useState({ open: false, track: null })
   const [globalShortcutsOpen, setGlobalShortcutsOpen] = useState(false)
 
+  const preloadNowPlaying = useCallback(() => {
+    loadFullScreenPlayer().catch(() => {})
+  }, [])
+
   const openFullPlayer = useCallback((tab = 'artwork') => {
+    setPlayerMounted(true)
     setFsTab(tab)
     setIsFullScreen(true)
     if (!window.history.state?.fullPlayer) {
@@ -380,11 +422,13 @@ export default function WorkspaceShell({
     }
     setLoadError('')
 
-    const cached = homeCacheRef.current
-    if (!forceRefresh && cached && Date.now() - cached.ts < HOME_CLIENT_TTL_MS) {
+    const cached = homeCacheRef.current || readPersistedHomeCache()
+    if (!forceRefresh && cached?.shelves?.length) {
+      homeCacheRef.current = cached
+      sharedHomeCache = cached
       setHomeShelves(cached.shelves)
       setIsLoading(false)
-      return
+      if (Date.now() - cached.ts < HOME_CLIENT_TTL_MS) return
     }
 
     try {
@@ -450,6 +494,7 @@ export default function WorkspaceShell({
       if (!shelves.length) throw new Error('Music feed is temporarily unavailable')
       homeCacheRef.current = { shelves, ts: Date.now() }
       sharedHomeCache = homeCacheRef.current
+      writePersistedHomeCache(sharedHomeCache)
       setHomeShelves(shelves)
       if (forceRefresh) showToast('Updated just now')
     } catch (err) {
@@ -886,6 +931,7 @@ export default function WorkspaceShell({
         .map(normalizeTrack)
         .filter(Boolean)
       if (!list.length) return showToast('No playable tracks found', true)
+      const sourceTitle = decodeHtmlEntities(data.name || data.title || 'Collection')
       if (playbackSync.remoteActive) {
         const base = playbackSync.session?.queue || []
         if (!playbackSync.session?.currentTrack && !base.length) {
@@ -1013,6 +1059,7 @@ export default function WorkspaceShell({
     setDownloadingIds((p) => new Set(p).add(track.id))
     showToast(`Downloading “${track.name}”...`)
     try {
+      const { downloadTrackWithMetadata } = await import('../utils/audioTagger.js')
       const result = await downloadTrackWithMetadata(
         track,
         'embed',
@@ -1040,28 +1087,29 @@ export default function WorkspaceShell({
     let ok = 0
     let done = 0
     let idx = 0
-    const worker = async () => {
-      while (idx < tracks.length && !ctrl.signal.aborted) {
-        const track = tracks[idx++]
-        setDownloadingIds((p) => new Set(p).add(track.id))
-        try {
-          await downloadTrackWithMetadata(track, 'embed', () => {}, '320kbps', ctrl.signal)
-          if (!ctrl.signal.aborted) {
-            setDownloadedIds((p) => new Set(p).add(track.id))
-            ok++
+    try {
+      const { downloadTrackWithMetadata } = await import('../utils/audioTagger.js')
+      const worker = async () => {
+        while (idx < tracks.length && !ctrl.signal.aborted) {
+          const track = tracks[idx++]
+          setDownloadingIds((p) => new Set(p).add(track.id))
+          try {
+            await downloadTrackWithMetadata(track, 'embed', () => {}, '320kbps', ctrl.signal)
+            if (!ctrl.signal.aborted) {
+              setDownloadedIds((p) => new Set(p).add(track.id))
+              ok++
+            }
+          } catch (err) {
+            if (err?.name === 'AbortError') break
+          } finally {
+            if (!ctrl.signal.aborted) {
+              done++
+              showToast(`Saved ${done}/${tracks.length} tracks`)
+            }
+            setDownloadingIds((p) => { const n = new Set(p); n.delete(track.id); return n })
           }
-        } catch (err) {
-          if (err?.name === 'AbortError') break
-        } finally {
-          if (!ctrl.signal.aborted) {
-            done++
-            showToast(`Saved ${done}/${tracks.length} tracks`)
-          }
-          setDownloadingIds((p) => { const n = new Set(p); n.delete(track.id); return n })
         }
       }
-    }
-    try {
       await Promise.all(Array.from({ length: Math.min(2, tracks.length) }, worker))
       if (!ctrl.signal.aborted) showToast(`Finished ${ok}/${tracks.length} tracks`)
     } finally {
@@ -1640,10 +1688,11 @@ export default function WorkspaceShell({
                     </section>
                   )}
 
-                  {visibleHomeShelves.map((shelf) => (
+                  {visibleHomeShelves.map((shelf, shelfIdx) => (
                     <Shelf
                       key={shelf.key || shelf.title}
                       shelf={shelf}
+                      isFirst={shelfIdx === 0}
                       onCardClick={handleHomeCard}
                       onQuickPlay={playCollectionQuick}
                       onSeeAll={
@@ -1672,6 +1721,7 @@ export default function WorkspaceShell({
               <LazyLibraryPage
                 likes={library.likes}
                 playlists={library.playlists}
+                loading={library.libraryLoading}
                 onOpenLiked={() => openCollection('liked', 'liked')}
                 onPlayLiked={() => {
                   if (library.likes.length) startQueue(library.likes, 0, { type: 'liked', id: 'liked', name: 'Liked Songs' })
@@ -2088,80 +2138,97 @@ export default function WorkspaceShell({
           onOpenLyrics={() => openFullPlayer('lyrics')}
           onOpenQueue={() => openFullPlayer('queue')}
           onGoToArtist={handleGoToArtist}
+          onPreloadNowPlaying={preloadNowPlaying}
         />
       )}
 
-      <FullScreenPlayer
-        isOpen={isFullScreen}
-        onClose={closeFullPlayer}
-        onOpenDevices={playbackSync.openDevicePicker}
-        audioRef={player.audioRef}
-        currentTrack={displayTrack}
-        currentTimeOverride={displayPosition}
-        durationOverride={displayDuration}
-        playingFrom={remotePlayback ? `Playing on ${playbackSync.activeDevice?.name || 'another device'}` : playbackContext?.name || ''}
-        isPlaying={displayPlaying}
-        isBuffering={player.isBuffering}
-        shuffle={displayShuffle}
-        repeat={displayRepeat}
-        volume={displayVolume}
-        playbackRate={player.playbackRate}
-        initialTab={fsTab}
-        queue={displayQueue}
-        currentIndex={displayIndex}
-        onSelectTrack={selectQueueTrack}
-        onTogglePlayPause={togglePlayback}
-        onPlayPrev={playPrevious}
-        onPlayNext={playNext}
-        onToggleShuffle={toggleShuffle}
-        onToggleRepeat={toggleRepeat}
-        onSeek={seekPlayback}
-        onVolumeChange={changeVolume}
-        onPlaybackRateChange={player.changePlaybackRate}
-        onRemoveFromQueue={removePlaybackQueueItem}
-        onClearUpcoming={clearPlaybackQueueUpcoming}
-        onReorderQueue={reorderPlaybackQueue}
-        onPlayNextInQueue={playNextInPlaybackQueue}
-        onDownload={handleDownload}
-        onCopyLyrics={handleCopyLyrics}
-        onShareTrack={handleShareTrack}
-        onGoToAlbum={handleGoToAlbum}
-        onGoToArtist={handleGoToArtist}
-        sleepTimerMode={player.sleepTimerMode}
-        sleepRemainingSec={player.sleepRemainingSec}
-        onSetSleepTimer={player.setSleepTimer}
-        isDownloading={downloadingIds.has(displayTrack?.id)}
-        isDownloaded={downloadedIds.has(displayTrack?.id)}
-        isLiked={Boolean(displayTrack?.id && library.likedIds.has(displayTrack.id))}
-        onToggleLike={library.toggleLike}
-        onAddToPlaylist={openPlaylistPicker}
-      />
+      {(playerMounted || isFullScreen) && (
+        <Suspense fallback={null}>
+          <LazyFullScreenPlayer
+            isOpen={isFullScreen}
+            onClose={closeFullPlayer}
+            onOpenDevices={playbackSync.openDevicePicker}
+            audioRef={player.audioRef}
+            currentTrack={displayTrack}
+            currentTimeOverride={displayPosition}
+            durationOverride={displayDuration}
+            playingFrom={remotePlayback ? `Playing on ${playbackSync.activeDevice?.name || 'another device'}` : playbackContext?.name || ''}
+            isPlaying={displayPlaying}
+            isBuffering={player.isBuffering}
+            shuffle={displayShuffle}
+            repeat={displayRepeat}
+            volume={displayVolume}
+            playbackRate={player.playbackRate}
+            initialTab={fsTab}
+            queue={displayQueue}
+            currentIndex={displayIndex}
+            onSelectTrack={selectQueueTrack}
+            onTogglePlayPause={togglePlayback}
+            onPlayPrev={playPrevious}
+            onPlayNext={playNext}
+            onToggleShuffle={toggleShuffle}
+            onToggleRepeat={toggleRepeat}
+            onSeek={seekPlayback}
+            onVolumeChange={changeVolume}
+            onPlaybackRateChange={player.changePlaybackRate}
+            onRemoveFromQueue={removePlaybackQueueItem}
+            onClearUpcoming={clearPlaybackQueueUpcoming}
+            onReorderQueue={reorderPlaybackQueue}
+            onPlayNextInQueue={playNextInPlaybackQueue}
+            onDownload={handleDownload}
+            onCopyLyrics={handleCopyLyrics}
+            onShareTrack={handleShareTrack}
+            onGoToAlbum={handleGoToAlbum}
+            onGoToArtist={handleGoToArtist}
+            sleepTimerMode={player.sleepTimerMode}
+            sleepRemainingSec={player.sleepRemainingSec}
+            onSetSleepTimer={player.setSleepTimer}
+            isDownloading={downloadingIds.has(displayTrack?.id)}
+            isDownloaded={downloadedIds.has(displayTrack?.id)}
+            isLiked={Boolean(displayTrack?.id && library.likedIds.has(displayTrack.id))}
+            onToggleLike={library.toggleLike}
+            onAddToPlaylist={openPlaylistPicker}
+          />
+        </Suspense>
+      )}
 
-      <DevicePicker
-        isOpen={playbackSync.isDevicePickerOpen}
-        onClose={playbackSync.closeDevicePicker}
-        deviceId={playbackSync.deviceId}
-        devices={playbackSync.devices}
-        activeDeviceId={playbackSync.session?.activeDeviceId || ''}
-        hasPlayback={Boolean(playbackSync.session?.currentTrack || player.currentTrack)}
-        onTransfer={async (targetDeviceId) => {
-          if (await playbackSync.transferTo(targetDeviceId)) {
-            playbackSync.closeDevicePicker()
-            showToast('Playback moved to the selected device')
-          }
-        }}
-      />
+      {playbackSync.isDevicePickerOpen && (
+        <Suspense fallback={null}>
+          <LazyDevicePicker
+            isOpen={playbackSync.isDevicePickerOpen}
+            onClose={playbackSync.closeDevicePicker}
+            deviceId={playbackSync.deviceId}
+            devices={playbackSync.devices}
+            activeDeviceId={playbackSync.session?.activeDeviceId || ''}
+            hasPlayback={Boolean(playbackSync.session?.currentTrack || player.currentTrack)}
+            onTransfer={async (targetDeviceId) => {
+              if (await playbackSync.transferTo(targetDeviceId)) {
+                playbackSync.closeDevicePicker()
+                showToast('Playback moved to the selected device')
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
-      <ShortcutsModal isOpen={globalShortcutsOpen} onClose={() => setGlobalShortcutsOpen(false)} />
+      {globalShortcutsOpen && (
+        <Suspense fallback={null}>
+          <LazyShortcutsModal isOpen={globalShortcutsOpen} onClose={() => setGlobalShortcutsOpen(false)} />
+        </Suspense>
+      )}
 
-      <PlaylistModal
-        isOpen={playlistModal.open}
-        onClose={() => setPlaylistModal({ open: false, track: null })}
-        track={playlistModal.track}
-        playlists={library.playlists}
-        onAddToPlaylist={library.addTrackToPlaylist}
-        onCreatePlaylist={library.createPlaylist}
-      />
+      {playlistModal.open && (
+        <Suspense fallback={null}>
+          <LazyPlaylistModal
+            isOpen={playlistModal.open}
+            onClose={() => setPlaylistModal({ open: false, track: null })}
+            track={playlistModal.track}
+            playlists={library.playlists}
+            onAddToPlaylist={library.addTrackToPlaylist}
+            onCreatePlaylist={library.createPlaylist}
+          />
+        </Suspense>
+      )}
     </div>
   )
 }

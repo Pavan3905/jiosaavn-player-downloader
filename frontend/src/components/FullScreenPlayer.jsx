@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { FileText, ListMusic, MonitorSpeaker } from 'lucide-react'
 import { extractClampedAccent, getFallbackAccent } from './now-playing/accentColor.js'
 import { PlayerHeader } from './now-playing/PlayerHeader.jsx'
@@ -9,8 +9,15 @@ import { PlaybackControls } from './now-playing/PlaybackControls.jsx'
 import { VolumeControl } from './now-playing/VolumeControl.jsx'
 import { ContextPanel } from './now-playing/ContextPanel.jsx'
 import { BottomSheet } from './now-playing/BottomSheet.jsx'
-import { OverflowMenu } from './now-playing/OverflowMenu.jsx'
-import { ShortcutsModal } from './now-playing/ShortcutsModal.jsx'
+import { LyricsView } from './now-playing/LyricsView.jsx'
+import { QueueView } from './now-playing/QueueView.jsx'
+
+const LazyOverflowMenu = lazy(() =>
+  import('./now-playing/OverflowMenu.jsx').then((m) => ({ default: m.OverflowMenu }))
+)
+const LazyShortcutsModal = lazy(() =>
+  import('./now-playing/ShortcutsModal.jsx').then((m) => ({ default: m.ShortcutsModal }))
+)
 
 const TWO_PANE_QUERY = '(min-width: 1024px), (min-width: 900px) and (orientation: landscape)'
 
@@ -484,9 +491,9 @@ export function FullScreenPlayer({
           )}
         </main>
 
-        {!isTwoPane && (
+        {!isTwoPane && sheetMode && (
           <BottomSheet
-            isOpen={Boolean(sheetMode)}
+            isOpen
             title={sheetMode === 'lyrics' ? 'Lyrics' : 'Queue'}
             allowFullScreen={sheetMode === 'lyrics'}
             initialSnap={sheetMode === 'lyrics' ? 'full' : 'half'}
@@ -518,28 +525,36 @@ export function FullScreenPlayer({
           </BottomSheet>
         )}
 
-        <OverflowMenu
-          isOpen={overflowOpen}
-          onClose={() => setOverflowOpen(false)}
-          anchorRef={overflowBtnRef}
-          track={currentTrack}
-          isMobileLayout={!isTwoPane}
-          onAddToPlaylist={onAddToPlaylist}
-          onDownload={onDownload}
-          isDownloading={isDownloading}
-          isDownloaded={isDownloaded}
-          onShareTrack={onShareTrack}
-          onGoToAlbum={handleAlbumNavigation}
-          onGoToArtist={handleArtistNavigation}
-          playbackRate={playbackRate}
-          onPlaybackRateChange={onPlaybackRateChange}
-          sleepTimerMode={sleepTimerMode}
-          sleepRemainingSec={sleepRemainingSec}
-          onSetSleepTimer={onSetSleepTimer}
-          onOpenShortcuts={() => setShortcutsOpen(true)}
-        />
+        {overflowOpen && (
+          <Suspense fallback={null}>
+            <LazyOverflowMenu
+              isOpen={overflowOpen}
+              onClose={() => setOverflowOpen(false)}
+              anchorRef={overflowBtnRef}
+              track={currentTrack}
+              isMobileLayout={!isTwoPane}
+              onAddToPlaylist={onAddToPlaylist}
+              onDownload={onDownload}
+              isDownloading={isDownloading}
+              isDownloaded={isDownloaded}
+              onShareTrack={onShareTrack}
+              onGoToAlbum={handleAlbumNavigation}
+              onGoToArtist={handleArtistNavigation}
+              playbackRate={playbackRate}
+              onPlaybackRateChange={onPlaybackRateChange}
+              sleepTimerMode={sleepTimerMode}
+              sleepRemainingSec={sleepRemainingSec}
+              onSetSleepTimer={onSetSleepTimer}
+              onOpenShortcuts={() => setShortcutsOpen(true)}
+            />
+          </Suspense>
+        )}
 
-        <ShortcutsModal isOpen={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+        {shortcutsOpen && (
+          <Suspense fallback={null}>
+            <LazyShortcutsModal isOpen={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+          </Suspense>
+        )}
       </div>
     </div>
   )

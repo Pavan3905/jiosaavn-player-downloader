@@ -8,7 +8,8 @@ export const Shelf = memo(function Shelf({
   onQuickPlay,
   onSeeAll,
   currentTrackId,
-  isPlaying
+  isPlaying,
+  isFirst = false
 }) {
   const railRef = useRef(null)
   if (!shelf?.items?.length) return null
@@ -44,7 +45,7 @@ export const Shelf = memo(function Shelf({
       </div>
 
       <div className="home-shelf-rail" ref={railRef}>
-        {shelf.items.map((item) => {
+        {shelf.items.map((item, cardIdx) => {
           const itemType = item.cardType || shelf.id
           return (
             <PlaylistCard
@@ -55,6 +56,7 @@ export const Shelf = memo(function Shelf({
               onQuickPlay={onQuickPlay}
               isCurrent={itemType === 'songs' && currentTrackId === item.id}
               isPlaying={isPlaying}
+              eager={isFirst && cardIdx < 4}
             />
           )
         })}

@@ -1,6 +1,6 @@
 import React, { memo, useEffect, useRef, useState } from 'react'
 import { Bookmark, Heart, ListMusic, ListPlus, Pause, Play, Share2 } from 'lucide-react'
-import { handleImageError } from '../../utils/helpers.js'
+import { coverUrl, handleImageError } from '../../utils/helpers.js'
 
 export const QuickAccessCard = memo(function QuickAccessCard({
   entry,
@@ -60,15 +60,22 @@ export const QuickAccessCard = memo(function QuickAccessCard({
         type="button"
         className="qa-open-btn"
         onClick={() => onOpen?.(entry)}
-        aria-label={`Open ${entry.name}`}
       >
         <span className={`qa-thumb ${entry.kind === 'liked' ? 'is-liked' : ''}`}>
           {entry.kind === 'liked' && !entry.image ? (
-            <Heart size={20} fill="currentColor" />
+            <Heart size={20} fill="currentColor" aria-hidden="true" />
           ) : entry.image ? (
-            <img src={entry.image} alt="" loading="lazy" decoding="async" onError={handleImageError} />
+            <img
+              src={coverUrl(entry.image, 150)}
+              alt=""
+              width="56"
+              height="56"
+              loading="eager"
+              decoding="async"
+              onError={handleImageError}
+            />
           ) : (
-            <ListMusic size={20} />
+            <ListMusic size={20} aria-hidden="true" />
           )}
         </span>
 

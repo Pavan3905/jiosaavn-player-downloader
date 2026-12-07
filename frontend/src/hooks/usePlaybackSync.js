@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { getCurrentIdToken } from '../lib/authActions.js'
 import { apiUrl } from '../utils/helpers.js'
+
+const loadAuthActions = () => import('../lib/authActions.js')
 
 const DEVICE_ID_KEY = 'music:device-id:v1'
 const emptySession = null
@@ -71,6 +72,7 @@ export function usePlaybackSync({ user, player, showToast }) {
   const accountSnapshotTrackIdRef = useRef('')
   const readyUidRef = useRef('')
   const requestBusyRef = useRef(false)
+  const pollAbortRef = useRef(null)
   const playerRef = useRef(player)
   const remoteActiveRef = useRef(false)
   playerRef.current = player
@@ -78,6 +80,7 @@ export function usePlaybackSync({ user, player, showToast }) {
   const uid = user?.uid || ''
 
   const request = useCallback(async (path, options = {}) => {
+    const { getCurrentIdToken } = await loadAuthActions()
     const token = await getCurrentIdToken()
     const response = await fetch(apiUrl(path), {
       ...options,
@@ -218,6 +221,10 @@ export function usePlaybackSync({ user, player, showToast }) {
     accountSnapshotTrackIdRef.current = ''
     readyUidRef.current = ''
     let alive = true
+    let pollTimer = 0
+    let heartbeatTimer = 0
+    let cancelIdleStart = null
+
     const heartbeat = async () => {
       try {
         await request('/api/me/playback/devices', {
@@ -226,14 +233,24 @@ export function usePlaybackSync({ user, player, showToast }) {
         })
       } catch {}
     }
+
+    const scheduleNextPoll = () => {
+      if (!alive) return
+      clearTimeout(pollTimer)
+      pollTimer = setTimeout(poll, document.visibilityState === 'visible' ? 2500 : 8000)
+    }
+
     const poll = async () => {
-      if (requestBusyRef.current) return
+      if (!alive || requestBusyRef.current) return
       requestBusyRef.current = true
+      pollAbortRef.current?.abort()
+      const ctrl = new AbortController()
+      pollAbortRef.current = ctrl
       try {
         const cursor = commandCursorRef.current
         const query = new URLSearchParams({ deviceId })
         if (cursor !== null) query.set('after', String(cursor))
-        const data = await request(`/api/me/playback?${query.toString()}`)
+        const data = await request(`/api/me/playback?${query.toString()}`, { signal: ctrl.signal })
         if (!alive) return
         const nextSession = data.session || null
         const serverTime = Number(data.serverTime) || Date.now()
@@ -326,38 +343,59 @@ export function usePlaybackSync({ user, player, showToast }) {
         }
         readyUidRef.current = uid
         setReady(true)
-      } catch {
-        if (alive) {
+      } catch (err) {
+        if (alive && err?.name !== 'AbortError') {
           setReady(true)
         }
       } finally {
+        if (pollAbortRef.current === ctrl) pollAbortRef.current = null
         requestBusyRef.current = false
+        if (alive) scheduleNextPoll()
       }
     }
-    heartbeat()
-    let pollTimer
-    const schedulePoll = () => {
-      clearInterval(pollTimer)
-      pollTimer = setInterval(poll, document.visibilityState === 'visible' ? 1200 : 5000)
-      poll()
+
+    const handleVisibilityChange = () => {
+      if (!alive) return
+      if (document.visibilityState === 'visible') {
+        clearTimeout(pollTimer)
+        poll()
+      } else {
+        scheduleNextPoll()
+      }
     }
-    document.addEventListener('visibilitychange', schedulePoll)
-    schedulePoll()
-    const heartbeatTimer = setInterval(heartbeat, 15_000)
+
+    const startSync = () => {
+      if (!alive) return
+      heartbeat()
+      poll()
+      document.addEventListener('visibilitychange', handleVisibilityChange)
+      heartbeatTimer = setInterval(heartbeat, 15_000)
+    }
+
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      const idleId = window.requestIdleCallback(startSync, { timeout: 1200 })
+      cancelIdleStart = () => window.cancelIdleCallback(idleId)
+    } else {
+      const bootTimer = setTimeout(startSync, 400)
+      cancelIdleStart = () => clearTimeout(bootTimer)
+    }
+
     return () => {
       alive = false
-      clearInterval(pollTimer)
+      cancelIdleStart?.()
+      pollAbortRef.current?.abort()
+      clearTimeout(pollTimer)
       clearInterval(heartbeatTimer)
-      document.removeEventListener('visibilitychange', schedulePoll)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
   }, [details, deviceId, request, uid])
 
   useEffect(() => {
     if (!ready || !player.currentTrack || remoteActive) return undefined
-    publishState()
+    if (player.isPlaying) publishState()
     const timer = setInterval(publishState, 3000)
     return () => clearInterval(timer)
-  }, [player.currentTrack, publishState, ready, remoteActive])
+  }, [player.currentTrack, player.isPlaying, publishState, ready, remoteActive])
 
   useEffect(() => {
     if (remoteActive) playerRef.current.audioRef.current?.pause()

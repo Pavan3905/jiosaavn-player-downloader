@@ -99,16 +99,21 @@ export class App {
         this.app.route('/api/me', createLibraryRoutes());
         // Aggregated & cached home discovery feed
         this.app.get('/api/home', async (c) => {
-            const refresh = c.req.query('refresh') === '1';
-            let data = await getHomeFeed({ forceRefresh: refresh });
-            if (!data?.shelves?.some((shelf) => shelf.items?.length)) {
-                data = await getHomeFeed({ forceRefresh: true });
-            }
-            if (!data?.shelves?.some((shelf) => shelf.items?.length)) {
+            try {
+                const refresh = c.req.query('refresh') === '1';
+                let data = await getHomeFeed({ forceRefresh: refresh });
+                if (!data?.shelves?.some((shelf) => shelf.items?.length)) {
+                    data = await getHomeFeed({ forceRefresh: true });
+                }
+                if (!data?.shelves?.some((shelf) => shelf.items?.length)) {
+                    return c.json({ success: false, message: 'Music feed is temporarily unavailable. Please try again.' }, 503);
+                }
+                c.header('Cache-Control', refresh ? 'no-store' : 'public, max-age=60, s-maxage=300, stale-while-revalidate=1800');
+                return c.json({ success: true, data });
+            } catch (error) {
+                console.error('Home feed failed:', error);
                 return c.json({ success: false, message: 'Music feed is temporarily unavailable. Please try again.' }, 503);
             }
-            c.header('Cache-Control', refresh ? 'no-store' : 'public, max-age=60, s-maxage=300, stale-while-revalidate=1800');
-            return c.json({ success: true, data });
         });
         // Unified Spotify-style intelligent search overview
         const searchService = new SearchService();

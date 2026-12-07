@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { apiUrl, getAudioCandidates, normalizeTrack } from '../utils/helpers.js'
-import { resolveTrackDetails } from '../utils/audioTagger.js'
+import { apiUrl, getAudioCandidates, normalizeTrack, resolveTrackDetails } from '../utils/helpers.js'
 
 const toRestorableTrack = (track) => ({
   ...track,

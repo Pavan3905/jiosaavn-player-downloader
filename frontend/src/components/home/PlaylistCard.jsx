@@ -1,6 +1,6 @@
 import React, { memo } from 'react'
 import { Pause, Play } from 'lucide-react'
-import { decodeHtmlEntities, FALLBACK_COVER, formatDuration, handleImageError, prefetchCollection } from '../../utils/helpers.js'
+import { coverUrl, decodeHtmlEntities, FALLBACK_COVER, formatDuration, handleImageError, prefetchCollection } from '../../utils/helpers.js'
 
 export const PlaylistCard = memo(function PlaylistCard({
   item,
@@ -8,13 +8,15 @@ export const PlaylistCard = memo(function PlaylistCard({
   onClick,
   onQuickPlay,
   isCurrent = false,
-  isPlaying = false
+  isPlaying = false,
+  eager = false
 }) {
   const effectiveType = item.cardType || type || 'playlists'
-  const img =
+  const rawImg =
     (Array.isArray(item.image) && item.image[item.image.length - 1]?.url) ||
     (typeof item.image === 'string' ? item.image : '') ||
     FALLBACK_COVER
+  const img = coverUrl(rawImg, 250) || FALLBACK_COVER
   const title = decodeHtmlEntities(item.name || item.title || '')
   const rawArtist = decodeHtmlEntities(
     item.subtitle ||
@@ -60,7 +62,7 @@ export const PlaylistCard = memo(function PlaylistCard({
             alt=""
             width="200"
             height="200"
-            loading="lazy"
+            loading={eager ? 'eager' : 'lazy'}
             decoding="async"
             onError={handleImageError}
           />

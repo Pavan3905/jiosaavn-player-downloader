@@ -12,7 +12,7 @@ import {
   Trash2,
   User
 } from 'lucide-react'
-import { formatDuration, handleImageError } from '../../utils/helpers.js'
+import { coverUrl, formatDuration, handleImageError } from '../../utils/helpers.js'
 
 function formatClockTime(isoString) {
   const ts = Date.parse(isoString)
@@ -94,13 +94,14 @@ export const HistoryRow = memo(function HistoryRow({
         disabled={unavailable}
         onClick={() => !unavailable && onPlayEntry?.(entry)}
         onDoubleClick={() => !unavailable && onPlayEntry?.(entry)}
-        aria-label={unavailable ? `${entry.title} (Unavailable)` : `Play ${entry.title} by ${entry.artist}`}
       >
         <div className="history-thumb-wrap">
           {entry.artworkUrl ? (
             <img
-              src={entry.artworkUrl}
+              src={coverUrl(entry.artworkUrl, 150)}
               alt=""
+              width="48"
+              height="48"
               className="history-thumb"
               loading="lazy"
               decoding="async"

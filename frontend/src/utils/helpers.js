@@ -1,5 +1,11 @@
 export const FALLBACK_COVER = '/icon-192.png'
 
+export function coverUrl(url, size = 500) {
+  if (!url || typeof url !== 'string') return url || ''
+  const bucket = size <= 150 ? '150x150' : size <= 250 ? '250x250' : '500x500'
+  return url.replace(/([_-])(?:50x50|150x150|250x250|500x500)(?=\.[a-z0-9]+(?:[?#]|$))/i, `$1${bucket}`)
+}
+
 export function handleImageError(e) {
   const img = e.currentTarget
   if (!img || img.dataset.fallbackApplied) return
@@ -471,4 +477,37 @@ export async function fetchLyricsCached(trackId, track = null) {
   if (fallback) return cacheLyrics(trackId, fallback)
   if (backendError) throw backendError
   return null
+}
+
+const pendingTrackDetails = new Map()
+
+export async function resolveTrackDetails(track) {
+  if (track.detailsLoaded) return track
+  const pending = pendingTrackDetails.get(track.id)
+  if (pending) {
+    const details = await pending
+    Object.assign(track, details)
+    return track
+  }
+
+  const request = (async () => {
+    const response = await fetch(apiUrl('/api/songs/' + encodeURIComponent(track.id)))
+    if (!response.ok) throw new Error('Song details could not be loaded (' + response.status + ').')
+    const json = await response.json()
+    const fullItem = json.data && json.data[0]
+    const details = fullItem && normalizeTrack(fullItem)
+    if (!details || !details.downloadUrl.length) throw new Error('No audio stream is available for this song.')
+    return { ...details, detailsLoaded: true }
+  })()
+
+  pendingTrackDetails.set(track.id, request)
+  try {
+    const details = await request
+    Object.assign(track, details)
+    return track
+  } finally {
+    if (pendingTrackDetails.get(track.id) === request) {
+      pendingTrackDetails.delete(track.id)
+    }
+  }
 }

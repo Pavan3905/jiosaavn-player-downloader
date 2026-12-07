@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react'
 import { Grid2X2, Heart, List, ListMusic, Play, Plus, Search } from 'lucide-react'
-import { FALLBACK_COVER, handleImageError } from '../../utils/helpers.js'
+import { coverUrl, FALLBACK_COVER, handleImageError } from '../../utils/helpers.js'
 
 export function LibraryPage({
   likes = [],
   playlists = [],
+  loading = false,
   onOpenLiked,
   onPlayLiked,
   onOpenPlaylist,
@@ -92,47 +93,65 @@ export function LibraryPage({
           )}
         </article>
 
-        {filteredPlaylists.map((pl) => (
-          <article key={pl.id} className="library-card">
-            <button
-              type="button"
-              className="library-card-cover-btn"
-              onClick={() => onOpenPlaylist?.(pl.id)}
-              aria-label={`Open ${pl.name}`}
-            >
-              {pl.cover ? (
-                <img src={pl.cover || FALLBACK_COVER} alt="" loading="lazy" decoding="async" onError={handleImageError} />
-              ) : (
-                <div className="library-card-placeholder">
-                  <ListMusic size={34} />
-                </div>
-              )}
-            </button>
-
-            <div className="library-card-body">
+        {loading && likes.length === 0 && playlists.length === 0 ? (
+          [1, 2, 3, 4].map((n) => (
+            <div key={n} className="sk-card" aria-hidden="true">
+              <div className="sk sk-box" />
+              <div className="sk sk-line" />
+            </div>
+          ))
+        ) : (
+          filteredPlaylists.map((pl, idx) => (
+            <article key={pl.id} className="library-card">
               <button
                 type="button"
-                className="library-card-title"
+                className="library-card-cover-btn"
                 onClick={() => onOpenPlaylist?.(pl.id)}
-                title={pl.name}
+                aria-label={`Open ${pl.name}`}
               >
-                {pl.name}
+                {pl.cover ? (
+                  <img
+                    src={coverUrl(pl.cover, 250) || FALLBACK_COVER}
+                    alt=""
+                    width="200"
+                    height="200"
+                    loading={idx < 4 ? 'eager' : 'lazy'}
+                    fetchpriority={idx === 0 ? 'high' : undefined}
+                    decoding="async"
+                    onError={handleImageError}
+                  />
+                ) : (
+                  <div className="library-card-placeholder">
+                    <ListMusic size={34} />
+                  </div>
+                )}
               </button>
-              <span className="library-card-meta">
-                {pl.trackCount || 0} {pl.trackCount === 1 ? 'track' : 'tracks'}
-              </span>
-            </div>
 
-            <button
-              type="button"
-              className="library-card-play"
-              onClick={() => onPlayPlaylist?.(pl)}
-              aria-label={`Play ${pl.name}`}
-            >
-              <Play size={16} fill="currentColor" />
-            </button>
-          </article>
-        ))}
+              <div className="library-card-body">
+                <button
+                  type="button"
+                  className="library-card-title"
+                  onClick={() => onOpenPlaylist?.(pl.id)}
+                  title={pl.name}
+                >
+                  {pl.name}
+                </button>
+                <span className="library-card-meta">
+                  {pl.trackCount || 0} {pl.trackCount === 1 ? 'track' : 'tracks'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                className="library-card-play"
+                onClick={() => onPlayPlaylist?.(pl)}
+                aria-label={`Play ${pl.name}`}
+              >
+                <Play size={16} fill="currentColor" />
+              </button>
+            </article>
+          ))
+        )}
       </div>
     </section>
   )

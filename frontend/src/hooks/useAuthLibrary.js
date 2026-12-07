@@ -1,7 +1,47 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { getCurrentIdToken, getCurrentUid, signOutUser as firebaseSignOut } from '../lib/authActions.js'
 import { isFirebaseConfigured } from '../lib/firebaseConfig.js'
 import { apiUrl, normalizeTrack } from '../utils/helpers.js'
+
+const loadAuthActions = () => import('../lib/authActions.js')
+
+const LIBRARY_CACHE_PREFIX = 'music:library-cache:v1:'
+
+function readLibraryCache(uid) {
+  if (!uid || typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(`${LIBRARY_CACHE_PREFIX}${uid}`)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return null
+    return {
+      likes: Array.isArray(parsed.likes) ? parsed.likes.map(normalizeTrack).filter(Boolean) : [],
+      playlists: Array.isArray(parsed.playlists) ? parsed.playlists : []
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeLibraryCache(uid, likes, playlists) {
+  if (!uid || typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(
+      `${LIBRARY_CACHE_PREFIX}${uid}`,
+      JSON.stringify({
+        ts: Date.now(),
+        likes: (likes || []).slice(0, 200).map(toTrackPayload),
+        playlists: (playlists || []).slice(0, 100)
+      })
+    )
+  } catch {}
+}
+
+function clearLibraryCache(uid) {
+  if (!uid || typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem(`${LIBRARY_CACHE_PREFIX}${uid}`)
+  } catch {}
+}
 
 const toTrackPayload = (track) => ({
   id: track.id,
@@ -25,12 +65,16 @@ const toTrackPayload = (track) => ({
 })
 
 export function useAuthLibrary({ user, showToast, onRequireAuth }) {
-  const [libraryLoading, setLibraryLoading] = useState(Boolean(user))
-  const [likes, setLikes] = useState([])
-  const [playlists, setPlaylists] = useState([])
-  const libraryUidRef = useRef('')
+  const initialUid = user?.uid || ''
+  const initialCache = useMemo(() => readLibraryCache(initialUid), [])
+  const [libraryLoading, setLibraryLoading] = useState(Boolean(initialUid && !initialCache))
+  const [likes, setLikes] = useState(() => initialCache?.likes || [])
+  const [playlists, setPlaylists] = useState(() => initialCache?.playlists || [])
+  const libraryUidRef = useRef(initialUid)
+  const hasCacheRef = useRef(Boolean(initialCache))
 
   const authFetch = useCallback(async (endpoint, options = {}) => {
+    const { getCurrentIdToken } = await loadAuthActions()
     const freshToken = await getCurrentIdToken()
     const res = await fetch(apiUrl(endpoint), {
       ...options,
@@ -48,49 +92,67 @@ export function useAuthLibrary({ user, showToast, onRequireAuth }) {
   }, [])
 
   const refreshLibrary = useCallback(async () => {
-    const activeUid = getCurrentUid()
+    const { waitForAuthUid } = await loadAuthActions()
+    const activeUid = await waitForAuthUid()
     if (!activeUid) {
-      setLikes([])
-      setPlaylists([])
+      if (!user?.uid) {
+        setLikes([])
+        setPlaylists([])
+      }
       setLibraryLoading(false)
       return
     }
-    setLibraryLoading(true)
+    if (!hasCacheRef.current) setLibraryLoading(true)
     try {
       const json = await authFetch('/api/me/library')
-      if (getCurrentUid() !== activeUid) return
+      if ((await waitForAuthUid()) !== activeUid) return
       const d = json.data || {}
-      setLikes((d.likes || []).map(normalizeTrack).filter(Boolean))
-      setPlaylists(Array.isArray(d.playlists) ? d.playlists : [])
+      const nextLikes = (d.likes || []).map(normalizeTrack).filter(Boolean)
+      const nextPlaylists = Array.isArray(d.playlists) ? d.playlists : []
+      setLikes(nextLikes)
+      setPlaylists(nextPlaylists)
+      hasCacheRef.current = true
+      writeLibraryCache(activeUid, nextLikes, nextPlaylists)
     } catch (err) {
-      if (getCurrentUid() === activeUid) {
+      if (!hasCacheRef.current && (await waitForAuthUid()) === activeUid) {
         showToast(err.message || 'Could not load library', true)
       }
     } finally {
-      if (getCurrentUid() === activeUid) setLibraryLoading(false)
+      if ((await waitForAuthUid()) === activeUid) setLibraryLoading(false)
     }
-  }, [authFetch, showToast])
+  }, [authFetch, showToast, user?.uid])
 
   useEffect(() => {
     const nextUid = user?.uid || ''
     if (libraryUidRef.current !== nextUid) {
       libraryUidRef.current = nextUid
-      setLikes([])
-      setPlaylists([])
-      setLibraryLoading(Boolean(nextUid))
+      const cached = readLibraryCache(nextUid)
+      hasCacheRef.current = Boolean(cached)
+      setLikes(cached?.likes || [])
+      setPlaylists(cached?.playlists || [])
+      setLibraryLoading(Boolean(nextUid && !cached))
     }
     if (nextUid) {
       refreshLibrary()
     } else {
+      hasCacheRef.current = false
       setLikes([])
       setPlaylists([])
       setLibraryLoading(false)
     }
   }, [user?.uid, refreshLibrary])
 
+  useEffect(() => {
+    if (user?.uid && (likes.length > 0 || playlists.length > 0)) {
+      writeLibraryCache(user.uid, likes, playlists)
+    }
+  }, [user?.uid, likes, playlists])
+
   const likedIds = useMemo(() => new Set(likes.map((t) => t.id)), [likes])
 
   const signOutUser = useCallback(async () => {
+    clearLibraryCache(libraryUidRef.current)
+    const { signOutUser: firebaseSignOut } = await loadAuthActions()
     await firebaseSignOut()
     setLikes([])
     setPlaylists([])

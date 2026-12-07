@@ -18,10 +18,15 @@ const pluralizeType = (type) => {
 };
 
 const normalizeFeedItems = (items, normalize) => Array.isArray(items)
-    ? items
-        .filter((item) => item && typeof item === 'object')
-        .map(normalize)
-        .filter(Boolean)
+    ? items.flatMap((item) => {
+        if (!item || typeof item !== 'object') return [];
+        try {
+            const normalized = normalize(item);
+            return normalized ? [normalized] : [];
+        } catch {
+            return [];
+        }
+    })
     : [];
 
 export const sanitizeHomeText = (value) => {

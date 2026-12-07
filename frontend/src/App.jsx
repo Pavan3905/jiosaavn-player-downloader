@@ -1,9 +1,11 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Music2 } from 'lucide-react'
-import { LandingPage } from './components/LandingPage.jsx'
 import { Toast } from './components/Toast.jsx'
-import { isFirebaseConfigured, readAuthHint } from './lib/firebaseConfig.js'
+import { isFirebaseConfigured, readAuthHint, readCachedSessionUser } from './lib/firebaseConfig.js'
 
+const loadLandingPage = () => import('./components/LandingPage.jsx')
+if (!readAuthHint()) loadLandingPage()
+const LazyLandingPage = lazy(() => loadLandingPage().then((m) => ({ default: m.LandingPage })))
 const loadAuthView = () => import('./components/AuthView.jsx')
 const loadAuthActions = () => import('./lib/authActions.js')
 const LazyAuthView = lazy(() => loadAuthView().then((m) => ({ default: m.AuthView })))
@@ -87,10 +89,13 @@ export default function App() {
 
   const [authScreen, setAuthScreen] = useState(null)
   const [shouldCheckSession] = useState(() => isFirebaseConfigured && readAuthHint())
-  const [session, setSession] = useState(() => ({
-    ready: !shouldCheckSession,
-    user: null
-  }))
+  const [session, setSession] = useState(() => {
+    const cachedUser = isFirebaseConfigured ? readCachedSessionUser() : null
+    return {
+      ready: !shouldCheckSession || Boolean(cachedUser),
+      user: cachedUser
+    }
+  })
 
   // Load Firebase Auth only when user already has a session hint or enters the auth flow.
   const needsAuthListener = isFirebaseConfigured && (shouldCheckSession || Boolean(authScreen) || Boolean(session.user))
@@ -99,23 +104,39 @@ export default function App() {
     if (!needsAuthListener) return undefined
     let active = true
     let unsub = () => {}
+    let cancelDefer = null
 
-    loadAuthActions().then(({ subscribeAuthState }) => {
-      if (!active) return
-      unsub = subscribeAuthState((nextUser) => {
+    const startListener = () => {
+      loadAuthActions().then(({ subscribeAuthState }) => {
         if (!active) return
-        setSession({ ready: true, user: nextUser })
-        if (nextUser) setAuthScreen(null)
+        unsub = subscribeAuthState((nextUser) => {
+          if (!active) return
+          setSession({ ready: true, user: nextUser })
+          if (nextUser) setAuthScreen(null)
+        })
+      }).catch(() => {
+        if (active) setSession({ ready: true, user: null })
       })
-    }).catch(() => {
-      if (active) setSession({ ready: true, user: null })
-    })
+    }
+
+    if (session.user && !authScreen && typeof window !== 'undefined') {
+      if (typeof window.requestIdleCallback === 'function') {
+        const idleId = window.requestIdleCallback(startListener, { timeout: 900 })
+        cancelDefer = () => window.cancelIdleCallback(idleId)
+      } else {
+        const timer = window.setTimeout(startListener, 0)
+        cancelDefer = () => window.clearTimeout(timer)
+      }
+    } else {
+      startListener()
+    }
 
     return () => {
       active = false
+      cancelDefer?.()
       unsub()
     }
-  }, [needsAuthListener])
+  }, [needsAuthListener, Boolean(authScreen)])
 
   const preloadAuth = useCallback(() => {
     loadAuthView()
@@ -185,14 +206,16 @@ export default function App() {
             />
           </Suspense>
         ) : (
-          <LandingPage
-            theme={theme}
-            themePreference={themePreference}
-            onSelectTheme={selectTheme}
-            onToggleTheme={toggleTheme}
-            onOpenAuth={(mode) => setAuthScreen(mode)}
-            onPreloadAuth={preloadAuth}
-          />
+          <Suspense fallback={<BootSplash />}>
+            <LazyLandingPage
+              theme={theme}
+              themePreference={themePreference}
+              onSelectTheme={selectTheme}
+              onToggleTheme={toggleTheme}
+              onOpenAuth={(mode) => setAuthScreen(mode)}
+              onPreloadAuth={preloadAuth}
+            />
+          </Suspense>
         )}
         <Toast
           message={toast.message}
