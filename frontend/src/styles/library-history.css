@@ -3,7 +3,7 @@
    ========================================================================== */
 
 .library-page,
-.history-page { display: flex; flex-direction: column; gap: 18px; }
+.history-page { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
 
 /* Page Header Baseline */
 .library-page-head,
@@ -117,7 +117,7 @@
 .library-grid.is-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-  gap: 18px;
+  gap: 10px;
 }
 .library-grid.is-list { display: flex; flex-direction: column; gap: 4px; }
 
@@ -125,9 +125,9 @@
   position: relative;
   display: flex;
   flex-direction: column;
+  min-width: 0;
   gap: 8px;
   padding: 8px;
-  margin: -8px;
   border-radius: var(--r-md);
   transition: background-color 140ms ease;
 }
@@ -162,6 +162,9 @@
 
 .library-card-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .library-card-title {
+  display: block;
+  width: 100%;
+  max-width: 100%;
   text-align: left;
   font-size: 14px;
   font-weight: 600;
@@ -329,7 +332,7 @@
   .library-filter-box.is-open,
   .history-search-box.is-open { display: flex; }
 
-  .library-grid.is-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .library-grid.is-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .library-card-play { display: none; }
 
   /* Floating bottom-right circular New Playlist FAB on mobile */

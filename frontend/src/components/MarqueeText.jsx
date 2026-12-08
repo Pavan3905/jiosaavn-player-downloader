@@ -13,7 +13,15 @@ export function MarqueeText({ text = '', children, as: Tag = 'span', className =
 
     let rafId = 0
     const measure = () => {
-      const overflow = Math.ceil(inner.scrollWidth - wrap.clientWidth)
+      const containerWidth = wrap.clientWidth
+      if (!containerWidth) {
+        if (lastShiftRef.current !== 0) {
+          lastShiftRef.current = 0
+          setShift(0)
+        }
+        return
+      }
+      const overflow = Math.ceil(inner.scrollWidth - containerWidth)
       const next = overflow > 2 ? overflow : 0
       if (next !== lastShiftRef.current) {
         lastShiftRef.current = next
@@ -22,6 +30,7 @@ export function MarqueeText({ text = '', children, as: Tag = 'span', className =
     }
 
     rafId = requestAnimationFrame(measure)
+    document.fonts?.ready?.then(measure).catch(() => {})
 
     if (typeof ResizeObserver === 'undefined') {
       return () => cancelAnimationFrame(rafId)
@@ -33,7 +42,7 @@ export function MarqueeText({ text = '', children, as: Tag = 'span', className =
       cancelAnimationFrame(rafId)
       observer.disconnect()
     }
-  }, [text])
+  }, [text, children])
 
   const scrolling = shift > 0
   const style = scrolling

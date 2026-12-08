@@ -437,7 +437,14 @@ img { max-width: 100%; }
 }
 
 /* Marquee */
-.marquee-wrap { overflow: hidden; white-space: nowrap; min-width: 0; }
+.marquee-wrap {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
 .marquee-inner { display: inline-block; will-change: transform; }
 .marquee-wrap.is-scrolling .marquee-inner {
   animation: marqueeScroll var(--marquee-dur, 10s) linear infinite alternate;

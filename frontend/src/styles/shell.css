@@ -16,11 +16,13 @@
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
+  overflow-x: clip;
 }
 .shell-root.has-player .shell-main-pane { padding-bottom: 92px; }
 
 .container {
   width: 100%;
+  min-width: 0;
   max-width: 1360px;
   margin: 0 auto;
   padding: 12px clamp(16px, 2.5vw, 32px) 40px;
@@ -178,6 +180,7 @@
 }
 .sidebar-library-item {
   position: relative;
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -260,7 +263,7 @@
   margin: 0 auto;
   padding-inline: clamp(16px, 2.5vw, 32px);
   display: grid;
-  grid-template-columns: auto minmax(0, 480px) 1fr auto;
+  grid-template-columns: auto minmax(0, 480px) minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
 }
@@ -445,6 +448,7 @@
   top: calc(100% + 8px);
   right: 0;
   width: 256px;
+  max-width: calc(100vw - 24px);
   background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-md);
