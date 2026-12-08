@@ -1,0 +1,253 @@
+/* ==========================================================================
+   Persistent Player Bar (Desktop Dock) & Floating Mobile Mini-Player
+   ========================================================================== */
+
+.player-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 70;
+  height: 72px;
+  padding: 0 20px;
+  background: var(--dock-bg);
+  backdrop-filter: blur(22px) saturate(140%);
+  border-top: 1px solid var(--border);
+  box-shadow: var(--shadow-dock);
+  display: grid;
+  grid-template-columns: minmax(210px, 1fr) minmax(300px, 1.35fr) minmax(200px, 1fr);
+  align-items: center;
+  gap: 16px;
+}
+
+/* Left: Track Info */
+.player-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.player-cover-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  flex-shrink: 0;
+  position: relative;
+  background: var(--surface);
+}
+.player-cover-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.player-cover-expand {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, .48);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.player-cover-btn:hover .player-cover-expand { opacity: 1; }
+
+.player-track-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+}
+.player-track-title {
+  text-align: left;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+}
+.player-track-title:hover { text-decoration: underline; text-underline-offset: 2px; }
+.player-track-artist {
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.player-artist-btn { color: inherit; font-size: inherit; }
+.player-artist-btn:hover { color: var(--text); text-decoration: underline; }
+
+/* Flat Minimal Icon Button */
+.player-icon-btn {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-pill);
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  flex-shrink: 0;
+}
+.player-icon-btn:hover { color: var(--text); background: var(--surface-hover); }
+.player-icon-btn.is-active,
+.player-icon-btn.is-liked { color: var(--accent-text); }
+
+.player-queue-count {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--surface-active);
+  color: var(--text);
+  font-size: 9.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: grid;
+  place-items: center;
+}
+
+/* Center: Transport & Seek Bar */
+.player-bar-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.player-transport { display: flex; align-items: center; gap: 10px; }
+
+.player-play-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-ink);
+  display: grid;
+  place-items: center;
+}
+.player-play-btn:hover { background: var(--btn-primary-hover); transform: scale(1.04); }
+.player-play-btn:active { transform: scale(.96); }
+
+.player-seek-row {
+  width: 100%;
+  max-width: 520px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.player-time {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+  min-width: 34px;
+}
+.player-time:first-child { text-align: right; }
+
+.player-seek-track {
+  position: relative;
+  flex: 1;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  touch-action: none;
+}
+.player-seek-rail {
+  position: relative;
+  width: 100%;
+  height: 3px;
+  border-radius: var(--r-pill);
+  background: var(--surface-3);
+  transition: height 120ms ease;
+}
+.player-seek-track:hover .player-seek-rail { height: 5px; }
+.player-seek-fill {
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+}
+.player-seek-thumb {
+  position: absolute;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--text);
+  transform: translate(-50%, -50%) scale(0);
+  transition: transform 120ms ease;
+  box-shadow: var(--shadow-sm);
+}
+.player-seek-track:hover .player-seek-thumb { transform: translate(-50%, -50%) scale(1); }
+
+/* Right: Utility & Volume */
+.player-bar-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.player-vol-wrap { display: flex; align-items: center; gap: 6px; }
+.player-vol-slider-box { width: 84px; display: flex; align-items: center; }
+.player-vol-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 3px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(
+    to right,
+    var(--text-2) 0%,
+    var(--text-2) var(--vol-pct, 80%),
+    var(--surface-3) var(--vol-pct, 80%),
+    var(--surface-3) 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+.player-vol-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.mini-progress-edge { display: none; }
+.mini-player-actions { display: none; }
+
+/* Mobile Floating Mini-Player */
+@media (max-width: 960px) {
+  .player-bar {
+    left: 10px;
+    right: 10px;
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    height: 58px;
+    padding: 0 10px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-md);
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    overflow: hidden;
+  }
+  .player-bar-center,
+  .hide-on-mobile-player { display: none; }
+
+  .player-cover-btn { width: 40px; height: 40px; }
+  .player-cover-expand { display: none; }
+
+  .mini-progress-edge {
+    display: block;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: var(--surface-2);
+  }
+  .mini-progress-fill { height: 100%; background: var(--accent); transition: width 150ms linear; }
+
+  .mini-player-actions { display: flex; align-items: center; gap: 2px; }
+  .mini-player-actions .player-icon-btn { width: 42px; height: 42px; }
+  .mini-player-actions .is-mini-play { color: var(--text); }
+}

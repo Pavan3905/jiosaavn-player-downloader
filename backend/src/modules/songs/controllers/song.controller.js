@@ -4,7 +4,6 @@ import { SongService } from '../services/index.js';
 import { z } from 'zod';
 export class SongController {
     controller;
-    static songClient;
     songService;
     constructor() {
         this.controller = new OpenAPIHono();

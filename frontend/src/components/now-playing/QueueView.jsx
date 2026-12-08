@@ -9,8 +9,6 @@ const OVERSCAN = 6
 export function QueueView({
   queue = [],
   currentIndex = -1,
-  currentTrack = null,
-  isPlaying = false,
   onSelectTrack,
   onRemoveTrack,
   onClearUpcoming,

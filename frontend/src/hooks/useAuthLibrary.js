@@ -1,10 +1,35 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isFirebaseConfigured } from '../lib/firebaseConfig.js'
-import { apiUrl, normalizeTrack } from '../utils/helpers.js'
+import { authRequest } from '../lib/apiClient.js'
+import { clearAccountBootstrap, loadAccountBootstrap } from '../lib/bootstrapCache.js'
+import { clearAllQueryCache } from '../lib/queryCache.js'
+import { resetHistoryService } from '../services/historyService.js'
+import { normalizeTrack } from '../utils/helpers.js'
 
 const loadAuthActions = () => import('../lib/authActions.js')
 
 const LIBRARY_CACHE_PREFIX = 'music:library-cache:v1:'
+
+const toTrackPayload = (track) => ({
+  id: track.id,
+  name: track.name || 'Untitled',
+  artist: track.artist || 'Various Artists',
+  album: track.album ? {
+    id: track.album.id || null,
+    name: track.album.name || 'Single',
+    url: track.album.url || ''
+  } : undefined,
+  duration: Number(track.duration) || 0,
+  year: track.year ? String(track.year) : undefined,
+  releaseDate: track.releaseDate ? String(track.releaseDate) : undefined,
+  language: track.language || '',
+  explicitContent: Boolean(track.explicitContent),
+  url: track.url || '',
+  image: track.image || '',
+  coverImage: track.coverImage || track.image || '',
+  hasLyrics: Boolean(track.hasLyrics),
+  lyricsId: track.lyricsId || null
+})
 
 function readLibraryCache(uid) {
   if (!uid || typeof window === 'undefined') return null
@@ -43,27 +68,6 @@ function clearLibraryCache(uid) {
   } catch {}
 }
 
-const toTrackPayload = (track) => ({
-  id: track.id,
-  name: track.name || 'Untitled',
-  artist: track.artist || 'Various Artists',
-  album: track.album ? {
-    id: track.album.id || null,
-    name: track.album.name || 'Single',
-    url: track.album.url || ''
-  } : undefined,
-  duration: Number(track.duration) || 0,
-  year: track.year ? String(track.year) : undefined,
-  releaseDate: track.releaseDate ? String(track.releaseDate) : undefined,
-  language: track.language || '',
-  explicitContent: Boolean(track.explicitContent),
-  url: track.url || '',
-  image: track.image || '',
-  coverImage: track.coverImage || track.image || '',
-  hasLyrics: Boolean(track.hasLyrics),
-  lyricsId: track.lyricsId || null
-})
-
 export function useAuthLibrary({ user, showToast, onRequireAuth }) {
   const initialUid = user?.uid || ''
   const initialCache = useMemo(() => readLibraryCache(initialUid), [])
@@ -73,54 +77,34 @@ export function useAuthLibrary({ user, showToast, onRequireAuth }) {
   const libraryUidRef = useRef(initialUid)
   const hasCacheRef = useRef(Boolean(initialCache))
 
-  const authFetch = useCallback(async (endpoint, options = {}) => {
-    const { getCurrentIdToken } = await loadAuthActions()
-    const freshToken = await getCurrentIdToken()
-    const res = await fetch(apiUrl(endpoint), {
-      ...options,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(options.headers || {}),
-        Authorization: `Bearer ${freshToken}`
-      }
-    })
-    const json = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      throw new Error(json.message || `Request failed (${res.status})`)
-    }
-    return json
-  }, [])
-
-  const refreshLibrary = useCallback(async () => {
-    const { waitForAuthUid } = await loadAuthActions()
-    const activeUid = await waitForAuthUid()
+  const refreshLibrary = useCallback(async ({ preferBootstrap = false, uidOverride = user?.uid || '' } = {}) => {
+    const activeUid = uidOverride
     if (!activeUid) {
-      if (!user?.uid) {
-        setLikes([])
-        setPlaylists([])
-      }
+      setLikes([])
+      setPlaylists([])
       setLibraryLoading(false)
       return
     }
     if (!hasCacheRef.current) setLibraryLoading(true)
     try {
-      const json = await authFetch('/api/me/library')
-      if ((await waitForAuthUid()) !== activeUid) return
-      const d = json.data || {}
-      const nextLikes = (d.likes || []).map(normalizeTrack).filter(Boolean)
-      const nextPlaylists = Array.isArray(d.playlists) ? d.playlists : []
+      const data = preferBootstrap
+        ? (await loadAccountBootstrap(activeUid))?.library
+        : await authRequest('/api/me/library')
+      if (libraryUidRef.current !== activeUid) return
+      const nextLikes = (data?.likes || []).map(normalizeTrack).filter(Boolean)
+      const nextPlaylists = Array.isArray(data?.playlists) ? data.playlists : []
       setLikes(nextLikes)
       setPlaylists(nextPlaylists)
       hasCacheRef.current = true
       writeLibraryCache(activeUid, nextLikes, nextPlaylists)
     } catch (err) {
-      if (!hasCacheRef.current && (await waitForAuthUid()) === activeUid) {
+      if (!hasCacheRef.current && libraryUidRef.current === activeUid) {
         showToast(err.message || 'Could not load library', true)
       }
     } finally {
-      if ((await waitForAuthUid()) === activeUid) setLibraryLoading(false)
+      if (libraryUidRef.current === activeUid) setLibraryLoading(false)
     }
-  }, [authFetch, showToast, user?.uid])
+  }, [showToast, user?.uid])
 
   useEffect(() => {
     const nextUid = user?.uid || ''
@@ -133,7 +117,7 @@ export function useAuthLibrary({ user, showToast, onRequireAuth }) {
       setLibraryLoading(Boolean(nextUid && !cached))
     }
     if (nextUid) {
-      refreshLibrary()
+      refreshLibrary({ preferBootstrap: true, uidOverride: nextUid })
     } else {
       hasCacheRef.current = false
       setLikes([])
@@ -151,7 +135,15 @@ export function useAuthLibrary({ user, showToast, onRequireAuth }) {
   const likedIds = useMemo(() => new Set(likes.map((t) => t.id)), [likes])
 
   const signOutUser = useCallback(async () => {
-    clearLibraryCache(libraryUidRef.current)
+    const uid = libraryUidRef.current
+    clearLibraryCache(uid)
+    clearAccountBootstrap()
+    clearAllQueryCache()
+    resetHistoryService(uid)
+    try {
+      localStorage.removeItem('music:home-cache:v1')
+      localStorage.removeItem(`music:history:v1:${uid}`)
+    } catch {}
     const { signOutUser: firebaseSignOut } = await loadAuthActions()
     await firebaseSignOut()
     setLikes([])
@@ -171,17 +163,16 @@ export function useAuthLibrary({ user, showToast, onRequireAuth }) {
     if (!track?.id || !ensureSignedIn()) return false
     const alreadyLiked = likedIds.has(track.id)
 
-    // Optimistic update
     setLikes((prev) => (
       alreadyLiked ? prev.filter((t) => t.id !== track.id) : [track, ...prev.filter((t) => t.id !== track.id)]
     ))
 
     try {
       if (alreadyLiked) {
-        await authFetch(`/api/me/likes/${encodeURIComponent(track.id)}`, { method: 'DELETE' })
+        await authRequest(`/api/me/likes/${encodeURIComponent(track.id)}`, { method: 'DELETE' })
         showToast(`Removed “${track.name}” from Liked Songs`)
       } else {
-        await authFetch('/api/me/likes', {
+        await authRequest('/api/me/likes', {
           method: 'POST',
           body: JSON.stringify({ track: toTrackPayload(track) })
         })
@@ -189,25 +180,24 @@ export function useAuthLibrary({ user, showToast, onRequireAuth }) {
       }
       return true
     } catch (err) {
-      refreshLibrary()
+      refreshLibrary({ preferBootstrap: false })
       showToast(err.message || 'Could not update liked songs', true)
       return false
     }
-  }, [authFetch, ensureSignedIn, likedIds, refreshLibrary, showToast])
+  }, [ensureSignedIn, likedIds, refreshLibrary, showToast])
 
   const createPlaylist = useCallback(async (name, initialTrack = null) => {
     if (!ensureSignedIn()) return null
     const cleanName = (name || '').trim()
     if (!cleanName) return null
     try {
-      const json = await authFetch('/api/me/playlists', {
+      const created = await authRequest('/api/me/playlists', {
         method: 'POST',
         body: JSON.stringify({
           name: cleanName,
           ...(initialTrack?.id ? { track: toTrackPayload(initialTrack) } : {})
         })
       })
-      const created = json.data
       if (created) {
         setPlaylists((prev) => [created, ...prev])
         showToast(initialTrack ? `Created “${created.name}” & added song` : `Created “${created.name}”`)
@@ -217,18 +207,17 @@ export function useAuthLibrary({ user, showToast, onRequireAuth }) {
       showToast(err.message || 'Could not create playlist', true)
       return null
     }
-  }, [authFetch, ensureSignedIn, showToast])
+  }, [ensureSignedIn, showToast])
 
   const renamePlaylist = useCallback(async (playlistId, name) => {
     if (!ensureSignedIn()) return null
     const cleanName = (name || '').trim()
     if (!cleanName) return null
     try {
-      const json = await authFetch(`/api/me/playlists/${encodeURIComponent(playlistId)}`, {
+      const updated = await authRequest(`/api/me/playlists/${encodeURIComponent(playlistId)}`, {
         method: 'PATCH',
         body: JSON.stringify({ name: cleanName })
       })
-      const updated = json.data
       if (updated) {
         setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? updated : p)))
         showToast(`Renamed to “${updated.name}”`)
@@ -238,12 +227,12 @@ export function useAuthLibrary({ user, showToast, onRequireAuth }) {
       showToast(err.message || 'Could not rename playlist', true)
       return null
     }
-  }, [authFetch, ensureSignedIn, showToast])
+  }, [ensureSignedIn, showToast])
 
   const deletePlaylist = useCallback(async (playlistId) => {
     if (!ensureSignedIn()) return false
     try {
-      await authFetch(`/api/me/playlists/${encodeURIComponent(playlistId)}`, { method: 'DELETE' })
+      await authRequest(`/api/me/playlists/${encodeURIComponent(playlistId)}`, { method: 'DELETE' })
       setPlaylists((prev) => prev.filter((p) => p.id !== playlistId))
       showToast('Playlist deleted')
       return true
@@ -251,39 +240,43 @@ export function useAuthLibrary({ user, showToast, onRequireAuth }) {
       showToast(err.message || 'Could not delete playlist', true)
       return false
     }
-  }, [authFetch, ensureSignedIn, showToast])
+  }, [ensureSignedIn, showToast])
 
   const addTrackToPlaylist = useCallback(async (playlistId, track) => {
     if (!track?.id || !ensureSignedIn()) return null
     try {
-      const json = await authFetch(`/api/me/playlists/${encodeURIComponent(playlistId)}/tracks`, {
-        method: 'POST',
-        body: JSON.stringify({ track: toTrackPayload(track) })
-      })
+      const res = await fetch(
+        (await import('../utils/helpers.js')).apiUrl(`/api/me/playlists/${encodeURIComponent(playlistId)}/tracks`),
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${await (await loadAuthActions()).getCurrentIdToken()}`
+          },
+          body: JSON.stringify({ track: toTrackPayload(track) })
+        }
+      )
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(json.message || `Request failed (${res.status})`)
       const updated = json.data
       if (updated) {
         setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? updated : p)))
-        showToast(
-          json.alreadyExists
-            ? `Already in “${updated.name}”`
-            : `Added “${track.name}” to “${updated.name}”`
-        )
+        showToast(json.alreadyExists ? `Already in “${updated.name}”` : `Added “${track.name}” to “${updated.name}”`)
       }
       return updated
     } catch (err) {
       showToast(err.message || 'Could not add song to playlist', true)
       return null
     }
-  }, [authFetch, ensureSignedIn, showToast])
+  }, [ensureSignedIn, showToast])
 
   const removeTrackFromPlaylist = useCallback(async (playlistId, trackId) => {
     if (!ensureSignedIn()) return null
     try {
-      const json = await authFetch(
+      const updated = await authRequest(
         `/api/me/playlists/${encodeURIComponent(playlistId)}/tracks/${encodeURIComponent(trackId)}`,
         { method: 'DELETE' }
       )
-      const updated = json.data
       if (updated) {
         setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? updated : p)))
         showToast('Removed from playlist')
@@ -293,21 +286,19 @@ export function useAuthLibrary({ user, showToast, onRequireAuth }) {
       showToast(err.message || 'Could not remove song from playlist', true)
       return null
     }
-  }, [authFetch, ensureSignedIn, showToast])
+  }, [ensureSignedIn, showToast])
 
   const fetchCustomPlaylist = useCallback(async (playlistId) => {
-    const json = await authFetch(`/api/me/playlists/${encodeURIComponent(playlistId)}`)
-    const d = json.data || {}
+    const d = await authRequest(`/api/me/playlists/${encodeURIComponent(playlistId)}`)
     return {
       ...d,
       songs: (d.songs || []).map(normalizeTrack).filter(Boolean)
     }
-  }, [authFetch])
+  }, [])
 
   return {
     isConfigured: isFirebaseConfigured,
     user,
-    authReady: true,
     libraryLoading,
     likes,
     likedIds,

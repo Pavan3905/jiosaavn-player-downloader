@@ -8,12 +8,12 @@ export function ContextPanel({
   onChangeTab,
   track,
   audioRef,
+  currentTimeOverride,
   active = true,
   onSeek,
   onCopyLyrics,
   queue = [],
   currentIndex = -1,
-  isPlaying = false,
   onSelectTrack,
   onRemoveTrack,
   onClearUpcoming,
@@ -57,6 +57,7 @@ export function ContextPanel({
           <LyricsView
             track={track}
             audioRef={audioRef}
+            currentTimeOverride={currentTimeOverride}
             active={active && activeTab === 'lyrics'}
             onSeek={onSeek}
             onCopyLyrics={onCopyLyrics}
@@ -65,8 +66,6 @@ export function ContextPanel({
           <QueueView
             queue={queue}
             currentIndex={currentIndex}
-            currentTrack={track}
-            isPlaying={isPlaying}
             onSelectTrack={onSelectTrack}
             onRemoveTrack={onRemoveTrack}
             onClearUpcoming={onClearUpcoming}

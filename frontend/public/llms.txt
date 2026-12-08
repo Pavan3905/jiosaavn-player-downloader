@@ -1,5 +1,0 @@
-# music
-
-Discover music, follow synced lyrics, and keep the songs you love close.
-
-- [Home](/)

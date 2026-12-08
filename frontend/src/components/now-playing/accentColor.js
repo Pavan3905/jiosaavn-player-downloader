@@ -1,5 +1,5 @@
-const DEFAULT_ACCENT_DARK = '#2dd4bf'
-const DEFAULT_ACCENT_LIGHT = '#087f70'
+const DEFAULT_ACCENT_DARK = '#2ec4b6'
+const DEFAULT_ACCENT_LIGHT = '#0f766e'
 const MAX_ACCENT_CACHE = 80
 const accentCache = new Map()
 

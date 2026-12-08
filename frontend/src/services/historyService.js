@@ -1,3 +1,6 @@
+import { authRequest } from '../lib/apiClient.js'
+import { loadAccountBootstrap } from '../lib/bootstrapCache.js'
+
 export const MAX_HISTORY_ENTRIES = 500
 const DB_NAME = 'music_listening_history_v1'
 const STORE_NAME = 'history_scopes'
@@ -9,6 +12,16 @@ function generateEntryId() {
     return crypto.randomUUID()
   }
   return `hist_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
+}
+
+function safeHttps(value) {
+  if (typeof value !== 'string' || !value) return ''
+  try {
+    const u = new URL(value)
+    return u.protocol === 'https:' ? value : ''
+  } catch {
+    return ''
+  }
 }
 
 function openHistoryDb() {
@@ -78,7 +91,6 @@ function writeToLocalStorageSafely(storageKey, payload) {
       localStorage.setItem(storageKey, JSON.stringify(current))
       return current
     } catch {
-      // QuotaExceededError fallback: drop oldest entries until persistence succeeds
       if (!Array.isArray(current.entries) || current.entries.length <= 20) break
       const trimmedCount = Math.max(20, current.entries.length - 50)
       current = { ...current, entries: current.entries.slice(0, trimmedCount) }
@@ -87,37 +99,21 @@ function writeToLocalStorageSafely(storageKey, payload) {
   return current
 }
 
-function startOfDay(date) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
-}
-
-function matchesDateFilter(playedAtIso, filter) {
-  if (!filter || filter === 'all') return true
-  const ts = Date.parse(playedAtIso)
-  if (!Number.isFinite(ts)) return false
-  const now = new Date()
-  const todayStart = startOfDay(now)
-  if (filter === 'today') return ts >= todayStart
-  if (filter === 'week') return ts >= todayStart - 6 * 86400000
-  if (filter === 'month') return ts >= new Date(now.getFullYear(), now.getMonth(), 1).getTime()
-  return true
-}
-
 function normalizeHistoryEntry(raw) {
   if (!raw || !raw.trackId) return null
   return {
     id: raw.id || generateEntryId(),
     trackId: String(raw.trackId),
-    title: raw.title || 'Untitled',
-    artist: raw.artist || 'Various Artists',
-    album: raw.album || '',
-    albumId: raw.albumId || null,
-    artworkUrl: raw.artworkUrl || '',
+    title: String(raw.title || 'Untitled').slice(0, 300),
+    artist: String(raw.artist || 'Various Artists').slice(0, 300),
+    album: String(raw.album || '').slice(0, 300),
+    albumId: raw.albumId ? String(raw.albumId) : null,
+    artworkUrl: safeHttps(raw.artworkUrl || ''),
     duration: Math.max(0, Number(raw.duration) || 0),
     playedAt: raw.playedAt || new Date().toISOString(),
     listenedSeconds: Math.max(0, Math.round(Number(raw.listenedSeconds) || 0)),
     completed: Boolean(raw.completed),
-    contextType: raw.contextType || 'queue', // 'playlist' | 'album' | 'search' | 'queue' | 'liked' | 'custom'
+    contextType: raw.contextType || 'queue',
     contextId: raw.contextId || '',
     contextName: raw.contextName || '',
     lastPositionSeconds: Math.max(0, Math.round(Number(raw.lastPositionSeconds) || 0)),
@@ -126,23 +122,52 @@ function normalizeHistoryEntry(raw) {
   }
 }
 
-export function createHistoryService(scopeKey = 'guest') {
+function serializeForRemote(entry) {
+  return {
+    id: entry.id,
+    trackId: entry.trackId,
+    title: entry.title,
+    artist: entry.artist,
+    album: entry.album,
+    albumId: entry.albumId,
+    artworkUrl: safeHttps(entry.artworkUrl),
+    duration: entry.duration,
+    playedAt: entry.playedAt,
+    listenedSeconds: entry.listenedSeconds,
+    completed: entry.completed,
+    contextType: entry.contextType,
+    contextId: entry.contextId,
+    contextName: entry.contextName,
+    lastPositionSeconds: entry.lastPositionSeconds,
+    unavailable: entry.unavailable
+  }
+}
+
+/**
+ * Creates a hybrid local-cached, MongoDB-persisted, account-scoped history service.
+ * Logged-in accounts store & synchronize entries, paused flag, and pinned mixes across all devices.
+ */
+function createHistoryService(scopeKey = 'guest') {
+  const isAuthenticatedScope = Boolean(scopeKey && scopeKey !== 'guest')
   const storageKey = `music:history:v1:${scopeKey || 'guest'}`
   let state = readFromLocalStorage(storageKey) || {
     entries: [],
     paused: false,
-    pinnedContexts: []
+    pinnedContexts: [],
+    syncedWithDb: false
   }
   state = {
     entries: Array.isArray(state.entries)
       ? state.entries.map(normalizeHistoryEntry).filter(Boolean).slice(0, MAX_HISTORY_ENTRIES)
       : [],
     paused: Boolean(state.paused),
-    pinnedContexts: Array.isArray(state.pinnedContexts) ? state.pinnedContexts : []
+    pinnedContexts: Array.isArray(state.pinnedContexts) ? state.pinnedContexts : [],
+    syncedWithDb: Boolean(state.syncedWithDb)
   }
 
   const listeners = new Set()
   let persistTimer = 0
+  let dbHydrated = false
   let channel = null
 
   if (typeof BroadcastChannel !== 'undefined') {
@@ -159,24 +184,37 @@ export function createHistoryService(scopeKey = 'guest') {
     }
   }
 
-  if (typeof window !== 'undefined') {
-    window.addEventListener('storage', (e) => {
-      if (e.key !== storageKey || !e.newValue) return
-      try {
-        const parsed = JSON.parse(e.newValue)
-        if (parsed && Array.isArray(parsed.entries)) {
-          state = parsed
-          listeners.forEach((cb) => cb(state))
-        }
-      } catch {}
-    })
+  const notify = () => {
+    const snapshot = { ...state, entries: [...state.entries], pinnedContexts: [...state.pinnedContexts] }
+    listeners.forEach((cb) => cb(snapshot))
+    try {
+      channel?.postMessage({ storageKey, state: snapshot })
+    } catch {}
   }
 
-  // Hydrate richer IndexedDB snapshot if newer/longer than localStorage mirror
+  const flushLocalPersist = () => {
+    clearTimeout(persistTimer)
+    persistTimer = 0
+    const stamped = { ...state, updatedAt: Date.now() }
+    state = writeToLocalStorageSafely(storageKey, stamped)
+    writeToIdb(storageKey, state).catch(() => {})
+  }
+
+  const scheduleLocalPersist = (immediate = false) => {
+    if (immediate) {
+      flushLocalPersist()
+      return
+    }
+    clearTimeout(persistTimer)
+    persistTimer = setTimeout(flushLocalPersist, 350)
+  }
+
+  // Hydrate IDB first for instant cold paint, then reconcile cleanly with MongoDB account history.
   readFromIdb(storageKey).then((idbData) => {
-    if (!idbData || !Array.isArray(idbData.entries)) return
-    if (idbData.entries.length > state.entries.length || idbData.updatedAt > (state.updatedAt || 0)) {
+    if (!idbData || !Array.isArray(idbData.entries) || dbHydrated) return
+    if (idbData.entries.length > state.entries.length || (idbData.updatedAt || 0) > (state.updatedAt || 0)) {
       state = {
+        ...state,
         entries: idbData.entries.map(normalizeHistoryEntry).filter(Boolean).slice(0, MAX_HISTORY_ENTRIES),
         paused: Boolean(idbData.paused),
         pinnedContexts: Array.isArray(idbData.pinnedContexts) ? idbData.pinnedContexts : [],
@@ -186,60 +224,112 @@ export function createHistoryService(scopeKey = 'guest') {
     }
   })
 
-  const notify = () => {
-    const snapshot = { ...state, entries: [...state.entries], pinnedContexts: [...state.pinnedContexts] }
-    listeners.forEach((cb) => cb(snapshot))
-    try {
-      channel?.postMessage({ storageKey, state: snapshot })
-    } catch {}
-  }
+  if (isAuthenticatedScope && typeof window !== 'undefined') {
+    (async () => {
+      try {
+        const boot = await loadAccountBootstrap(scopeKey)
+        const remote = boot?.history || await authRequest('/api/me/history')
+        if (!remote) return
+        const remoteIds = new Set((remote.entries || []).map((e) => e.id))
+        const unsyncedLocal = !state.syncedWithDb
+          ? state.entries.filter((e) => !remoteIds.has(e.id)).slice(0, 150)
+          : []
 
-  const flushPersist = () => {
-    clearTimeout(persistTimer)
-    persistTimer = 0
-    const stamped = { ...state, updatedAt: Date.now() }
-    state = writeToLocalStorageSafely(storageKey, stamped)
-    writeToIdb(storageKey, state).catch(() => {})
-  }
+        let canonical = remote
+        if (unsyncedLocal.length > 0 || (!remote.entries?.length && state.pinnedContexts.length)) {
+          canonical = await authRequest('/api/me/history/merge', {
+            method: 'POST',
+            body: JSON.stringify({
+              entries: unsyncedLocal.map(serializeForRemote),
+              paused: state.paused,
+              pinnedContexts: state.pinnedContexts
+                .filter((p) => p?.key && p?.id && p?.name)
+                .slice(0, 6)
+                .map((p) => ({
+                  key: p.key,
+                  kind: p.kind || 'playlists',
+                  id: String(p.id),
+                  name: String(p.name).slice(0, 300),
+                  image: safeHttps(p.image || ''),
+                  sub: String(p.sub || '').slice(0, 200)
+                }))
+            })
+          })
+        }
 
-  const schedulePersist = (immediate = false) => {
-    if (immediate) {
-      flushPersist()
-      return
-    }
-    clearTimeout(persistTimer)
-    persistTimer = setTimeout(flushPersist, 350)
+        dbHydrated = true
+        state = {
+          entries: (canonical.entries || []).map(normalizeHistoryEntry).filter(Boolean).slice(0, MAX_HISTORY_ENTRIES),
+          paused: Boolean(canonical.paused),
+          pinnedContexts: Array.isArray(canonical.pinnedContexts) ? canonical.pinnedContexts : [],
+          syncedWithDb: true,
+          updatedAt: Date.now()
+        }
+        flushLocalPersist()
+        notify()
+      } catch {
+        // Offline/transient fallback remains seamlessly on local cache until connected
+      }
+    })()
   }
 
   return {
-    getState() {
-      return state
-    },
+    getState() { return state },
+    getAllEntries() { return state.entries },
 
-    getAllEntries() {
-      return state.entries
-    },
-
-    getEntries({ limit = 50, cursor = 0, query = '', filter = 'all' } = {}) {
-      const q = (query || '').trim().toLowerCase()
-      const filtered = state.entries.filter((entry) => {
-        if (!matchesDateFilter(entry.playedAt, filter)) return false
-        if (!q) return true
-        return (
-          entry.title.toLowerCase().includes(q) ||
-          entry.artist.toLowerCase().includes(q) ||
-          entry.album.toLowerCase().includes(q) ||
-          entry.contextName.toLowerCase().includes(q)
-        )
-      })
-      const start = Math.max(0, Number(cursor) || 0)
-      const items = filtered.slice(start, start + limit)
-      const nextCursor = start + items.length
-      return {
-        items,
-        nextCursor,
-        totalCount: filtered.length,
-        hasMore: nextCursor < filtered.length
+    applyRemoteEvent(evt = {}) {
+      if (!evt?.action) return
+      if (evt.action === 'add' && evt.entry) {
+        const next = normalizeHistoryEntry(evt.entry)
+        if (!next) return
+        const deduped = [next, ...state.entries.filter((e) => e.id !== next.id)].slice(0, MAX_HISTORY_ENTRIES)
+        state = { ...state, entries: deduped, syncedWithDb: true }
+        scheduleLocalPersist(false)
+        notify()
+      } else if (evt.action === 'update' && evt.entry) {
+        const next = normalizeHistoryEntry(evt.entry)
+        if (!next) return
+        const idx = state.entries.findIndex((e) => e.id === next.id)
+        if (idx >= 0) {
+          const updatedList = [...state.entries]
+          updatedList[idx] = { ...updatedList[idx], ...next }
+          state = { ...state, entries: updatedList }
+        } else {
+          state = { ...state, entries: [next, ...state.entries].slice(0, MAX_HISTORY_ENTRIES) }
+        }
+        scheduleLocalPersist(false)
+        notify()
+      } else if (evt.action === 'remove' && evt.entryId) {
+        state = { ...state, entries: state.entries.filter((e) => e.id !== evt.entryId) }
+        scheduleLocalPersist(false)
+        notify()
+      } else if (evt.action === 'removeMany' && Array.isArray(evt.ids)) {
+        const dropSet = new Set(evt.ids)
+        state = { ...state, entries: state.entries.filter((e) => !dropSet.has(e.id)) }
+        scheduleLocalPersist(false)
+        notify()
+      } else if (evt.action === 'restore' && Array.isArray(evt.entries)) {
+        const existing = new Set(state.entries.map((e) => e.id))
+        const incoming = evt.entries.map(normalizeHistoryEntry).filter((e) => e && !existing.has(e.id))
+        if (!incoming.length) return
+        const merged = [...state.entries, ...incoming]
+          .sort((a, b) => Date.parse(b.playedAt) - Date.parse(a.playedAt))
+          .slice(0, MAX_HISTORY_ENTRIES)
+        state = { ...state, entries: merged }
+        scheduleLocalPersist(false)
+        notify()
+      } else if (evt.action === 'clear') {
+        state = { ...state, entries: [] }
+        scheduleLocalPersist(false)
+        notify()
+      } else if (evt.action === 'preferences') {
+        state = {
+          ...state,
+          paused: evt.paused !== undefined ? Boolean(evt.paused) : state.paused,
+          pinnedContexts: Array.isArray(evt.pinnedContexts) ? evt.pinnedContexts : state.pinnedContexts
+        }
+        scheduleLocalPersist(false)
+        notify()
       }
     },
 
@@ -251,8 +341,14 @@ export function createHistoryService(scopeKey = 'guest') {
         ...state,
         entries: [entry, ...state.entries].slice(0, MAX_HISTORY_ENTRIES)
       }
-      schedulePersist(true)
+      scheduleLocalPersist(true)
       notify()
+      if (isAuthenticatedScope) {
+        authRequest('/api/me/history', {
+          method: 'POST',
+          body: JSON.stringify(serializeForRemote(entry))
+        }).catch(() => {})
+      }
       return entry
     },
 
@@ -265,8 +361,18 @@ export function createHistoryService(scopeKey = 'guest') {
       const nextEntries = [...state.entries]
       nextEntries[idx] = updated
       state = { ...state, entries: nextEntries }
-      schedulePersist(!debounce)
+      scheduleLocalPersist(!debounce)
       notify()
+      if (isAuthenticatedScope) {
+        authRequest(`/api/me/history/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            lastPositionSeconds: Math.max(0, Math.round(Number(updated.lastPositionSeconds) || 0)),
+            listenedSeconds: Math.max(0, Math.round(Number(updated.listenedSeconds) || 0)),
+            completed: Boolean(updated.completed)
+          })
+        }).catch(() => {})
+      }
       return updated
     },
 
@@ -278,8 +384,11 @@ export function createHistoryService(scopeKey = 'guest') {
         ...state,
         entries: state.entries.filter((e) => e.id !== id)
       }
-      schedulePersist(true)
+      scheduleLocalPersist(true)
       notify()
+      if (isAuthenticatedScope) {
+        authRequest(`/api/me/history/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {})
+      }
       return removed
     },
 
@@ -291,8 +400,14 @@ export function createHistoryService(scopeKey = 'guest') {
         ...state,
         entries: state.entries.filter((e) => !idSet.has(e.id))
       }
-      schedulePersist(true)
+      scheduleLocalPersist(true)
       notify()
+      if (isAuthenticatedScope) {
+        authRequest('/api/me/history/batch-delete', {
+          method: 'POST',
+          body: JSON.stringify({ ids: [...idSet] })
+        }).catch(() => {})
+      }
       return removed
     },
 
@@ -304,41 +419,67 @@ export function createHistoryService(scopeKey = 'guest') {
         .sort((a, b) => Date.parse(b.playedAt) - Date.parse(a.playedAt))
         .slice(0, MAX_HISTORY_ENTRIES)
       state = { ...state, entries: next }
-      schedulePersist(true)
+      scheduleLocalPersist(true)
       notify()
+      if (isAuthenticatedScope) {
+        authRequest('/api/me/history/restore', {
+          method: 'POST',
+          body: JSON.stringify({ entries: [serializeForRemote(normalized)] })
+        }).catch(() => {})
+      }
     },
 
     clear() {
       state = { ...state, entries: [] }
-      schedulePersist(true)
+      scheduleLocalPersist(true)
       notify()
+      if (isAuthenticatedScope) {
+        authRequest('/api/me/history', { method: 'DELETE' }).catch(() => {})
+      }
     },
 
     setPaused(bool) {
-      state = { ...state, paused: Boolean(bool) }
-      schedulePersist(true)
+      const nextPaused = Boolean(bool)
+      state = { ...state, paused: nextPaused }
+      scheduleLocalPersist(true)
       notify()
+      if (isAuthenticatedScope) {
+        authRequest('/api/me/preferences', {
+          method: 'PUT',
+          body: JSON.stringify({ paused: nextPaused })
+        }).catch(() => {})
+      }
     },
 
-    isPaused() {
-      return Boolean(state.paused)
-    },
-
-    getPinnedContexts() {
-      return state.pinnedContexts
-    },
+    isPaused() { return Boolean(state.paused) },
+    getPinnedContexts() { return state.pinnedContexts },
 
     togglePinContext(ctx) {
       if (!ctx?.key) return false
       const exists = state.pinnedContexts.some((c) => c.key === ctx.key)
-      state = {
-        ...state,
-        pinnedContexts: exists
-          ? state.pinnedContexts.filter((c) => c.key !== ctx.key)
-          : [ctx, ...state.pinnedContexts].slice(0, 6)
-      }
-      schedulePersist(true)
+      const nextPinned = exists
+        ? state.pinnedContexts.filter((c) => c.key !== ctx.key)
+        : [ctx, ...state.pinnedContexts].slice(0, 6)
+      state = { ...state, pinnedContexts: nextPinned }
+      scheduleLocalPersist(true)
       notify()
+      if (isAuthenticatedScope) {
+        authRequest('/api/me/preferences', {
+          method: 'PUT',
+          body: JSON.stringify({
+            pinnedContexts: nextPinned
+              .filter((p) => p?.key && p?.id && p?.name)
+              .map((p) => ({
+                key: p.key,
+                kind: p.kind || 'playlists',
+                id: String(p.id),
+                name: String(p.name).slice(0, 300),
+                image: safeHttps(p.image || ''),
+                sub: String(p.sub || '').slice(0, 200)
+              }))
+          })
+        }).catch(() => {})
+      }
       return !exists
     },
 
@@ -350,9 +491,7 @@ export function createHistoryService(scopeKey = 'guest') {
     destroy() {
       clearTimeout(persistTimer)
       listeners.clear()
-      try {
-        channel?.close()
-      } catch {}
+      try { channel?.close() } catch {}
     }
   }
 }
@@ -363,4 +502,11 @@ export function getHistoryService(scopeKey = 'guest') {
     instances.set(key, createHistoryService(key))
   }
   return instances.get(key)
+}
+
+export function resetHistoryService(scopeKey) {
+  if (!scopeKey) return
+  const existing = instances.get(scopeKey)
+  existing?.destroy?.()
+  instances.delete(scopeKey)
 }

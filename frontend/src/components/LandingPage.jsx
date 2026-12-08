@@ -1,5 +1,6 @@
 import React from 'react'
 import { ArrowRight, Laptop, Moon, Music2, Sun } from 'lucide-react'
+import '../styles/landing-auth.css'
 
 export function LandingPage({ themePreference = 'system', onSelectTheme, onOpenAuth, onPreloadAuth }) {
   const openAuth = (mode) => {
@@ -23,15 +24,33 @@ export function LandingPage({ themePreference = 'system', onSelectTheme, onOpenA
       <main id="landing-main" className="landing-main">
         <section className="landing-hero" aria-labelledby="landing-title">
           <div className="landing-copy">
+            <span className="landing-eyebrow">
+              <span className="landing-eyebrow-dot" aria-hidden="true" />
+              <span>Minimalist listening workspace</span>
+            </span>
             <h1 className="landing-title" id="landing-title">A quieter way to enjoy music.</h1>
             <p className="landing-subtitle">
-              Discover music, follow synced lyrics, and keep the songs you love close.
+              Discover music across languages, follow live synced lyrics, and keep your playlists in sync across devices.
             </p>
             <div className="landing-cta-row">
               <button type="button" className="landing-cta-primary" onClick={() => openAuth('signup')}>
                 <span>Get started</span>
                 <ArrowRight size={16} aria-hidden="true" />
               </button>
+            </div>
+          </div>
+
+          <div className="landing-preview-strip" aria-hidden="true">
+            <div className="landing-preview-track">
+              <span className="landing-preview-art"><Music2 size={18} /></span>
+              <div className="landing-preview-meta">
+                <strong>Quiet Studio Playback</strong>
+                <span>320kbps Audio · Synced LRC · Multi-Device Handoff</span>
+              </div>
+            </div>
+            <div className="landing-preview-tags">
+              <span className="landing-preview-tag">Synced Lyrics</span>
+              <span className="landing-preview-tag">Tagged M4A</span>
             </div>
           </div>
         </section>
@@ -47,21 +66,19 @@ export function LandingPage({ themePreference = 'system', onSelectTheme, onOpenA
             { value: 'light', label: 'Light theme', Icon: Sun },
             { value: 'dark', label: 'Dark theme', Icon: Moon },
             { value: 'system', label: 'Use system theme', Icon: Laptop }
-          ].map(({ value, label, Icon }) => {
-            return (
-              <button
-                type="button"
-                key={value}
-                className={themePreference === value ? 'is-active' : ''}
-                aria-pressed={themePreference === value}
-                aria-label={label}
-                title={label}
-                onClick={() => onSelectTheme?.(value)}
-              >
-                <Icon size={17} aria-hidden="true" />
-              </button>
-            )
-          })}
+          ].map(({ value, label, Icon }) => (
+            <button
+              type="button"
+              key={value}
+              className={themePreference === value ? 'is-active' : ''}
+              aria-pressed={themePreference === value}
+              aria-label={label}
+              title={label}
+              onClick={() => onSelectTheme?.(value)}
+            >
+              <Icon size={17} aria-hidden="true" />
+            </button>
+          ))}
         </div>
       </footer>
     </div>

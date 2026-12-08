@@ -1,8 +1,11 @@
 import { Hono } from 'hono';
+import { streamSSE } from 'hono/streaming';
 import { ObjectId } from 'mongodb';
 import { z } from 'zod';
 import { getDb, isDbConfigured } from '../../common/db/mongo.js';
 import { isFirebaseConfigured, verifyFirebaseToken } from '../../common/auth/firebase.js';
+import { playbackBus } from './playback-bus.js';
+import { createHistoryRoutes, fetchUserHistoryState } from './history.routes.js';
 
 const MAX_PLAYLISTS_PER_USER = 100;
 const MAX_TRACKS_PER_PLAYLIST = 500;
@@ -17,6 +20,20 @@ const OptionalHttpsUrl = z.string().max(1000).refine(
         }
     },
     { message: 'URL must use https://' }
+).optional();
+
+const OptionalSaavnHttpsUrl = z.string().max(1200).refine(
+    (val) => {
+        if (!val) return true;
+        try {
+            const parsed = new URL(val);
+            return parsed.protocol === 'https:' &&
+                (parsed.hostname === 'saavncdn.com' || parsed.hostname.endsWith('.saavncdn.com'));
+        } catch {
+            return false;
+        }
+    },
+    { message: 'resolvedUrl must be a trusted HTTPS saavncdn.com URL' }
 ).optional();
 
 export const TrackSnapshotSchema = z.object({
@@ -36,6 +53,7 @@ export const TrackSnapshotSchema = z.object({
     url: OptionalHttpsUrl,
     image: OptionalHttpsUrl,
     coverImage: OptionalHttpsUrl,
+    resolvedUrl: OptionalSaavnHttpsUrl,
     hasLyrics: z.boolean().optional(),
     lyricsId: z.string().nullable().optional()
 });
@@ -129,7 +147,8 @@ const releasePlaylistSlot = async (db, userId) => {
 export const createLibraryRoutes = ({
     isConfigured = () => isFirebaseConfigured() && isDbConfigured(),
     verifyToken = verifyFirebaseToken,
-    getDatabase = getDb
+    getDatabase = getDb,
+    bus = playbackBus
 } = {}) => {
     const router = new Hono();
 
@@ -154,6 +173,67 @@ export const createLibraryRoutes = ({
         }
         c.set('user', user);
         await next();
+    });
+
+    // Consolidated startup bootstrap: single JWT check + parallel DB queries for Library, Playback & Account History.
+    router.get('/bootstrap', async (c) => {
+        const user = c.get('user');
+        const deviceId = c.req.query('deviceId') || '';
+        const afterRaw = c.req.query('after');
+        const after = afterRaw === undefined ? null : Number(afterRaw);
+        if (deviceId && (!z.string().uuid().safeParse(deviceId).success || (after !== null && (!Number.isSafeInteger(after) || after < 0)))) {
+            return c.json({ success: false, message: 'Invalid device cursor' }, 400);
+        }
+
+        const db = await getDatabase();
+        const now = Date.now();
+        const [likedDocs, playlistDocs, session, devices, commands, historyState] = await Promise.all([
+            db.collection('liked_songs')
+                .find({ userId: user.uid })
+                .sort({ createdAt: -1 })
+                .limit(500)
+                .toArray(),
+            db.collection('playlists')
+                .find({ userId: user.uid })
+                .sort({ updatedAt: -1 })
+                .limit(100)
+                .toArray(),
+            db.collection('playback_sessions').findOne({ _id: user.uid }),
+            db.collection('playback_devices')
+                .find({ userId: user.uid, lastSeenAt: { $gt: new Date(now - 45_000) } })
+                .project({ _id: 0, deviceId: 1, name: 1, kind: 1, lastSeenAt: 1 })
+                .sort({ lastSeenAt: -1 })
+                .limit(12)
+                .toArray(),
+            deviceId && after !== null
+                ? db.collection('playback_commands')
+                    .find({ userId: user.uid, targetDeviceId: deviceId, seq: { $gt: after }, expiresAt: { $gt: new Date(now) } })
+                    .sort({ seq: 1 })
+                    .limit(20)
+                    .project({ _id: 0, seq: 1, kind: 1, payload: 1 })
+                    .toArray()
+                : Promise.resolve([]),
+            fetchUserHistoryState(db, user.uid)
+        ]);
+
+        return c.json({
+            success: true,
+            data: {
+                user,
+                serverTime: now,
+                library: {
+                    likes: likedDocs.map((d) => d.track),
+                    playlists: playlistDocs.map(serializePlaylist)
+                },
+                playback: {
+                    commandSeq: session?.commandSeq || 0,
+                    session: session || null,
+                    devices,
+                    commands
+                },
+                history: historyState
+            }
+        });
     });
 
     router.get('/library', async (c) => {
@@ -195,46 +275,127 @@ export const createLibraryRoutes = ({
             { $set: { userId: user.uid, deviceId, name, kind, lastSeenAt: now } },
             { upsert: true }
         );
+        bus?.emitUserEvent(user.uid, 'devices', { deviceId, action: 'heartbeat' });
         return c.json({ success: true, data: { serverTime: now.getTime() } });
     });
 
-    router.get('/playback', async (c) => {
+    router.delete('/playback/devices/:deviceId', async (c) => {
+        const deviceId = c.req.param('deviceId');
+        if (!z.string().uuid().safeParse(deviceId).success) {
+            return c.json({ success: false, message: 'Invalid device ID' }, 400);
+        }
         const user = c.get('user');
         const db = await getDatabase();
+        await db.collection('playback_devices').deleteOne({ userId: user.uid, deviceId });
+        bus?.emitUserEvent(user.uid, 'devices', { deviceId, action: 'disconnect' });
+        return c.json({ success: true });
+    });
+
+    // Real-time authenticated SSE push stream for playback state, commands, devices & account history
+    router.get('/playback/events', (c) => {
+        const user = c.get('user');
+        c.header('Cache-Control', 'no-cache, no-transform');
+        c.header('X-Accel-Buffering', 'no');
+        return streamSSE(c, async (stream) => {
+            let closed = false;
+            const cleanup = () => { closed = true; };
+            stream.onAbort(cleanup);
+
+            await stream.writeSSE({
+                event: 'ready',
+                data: JSON.stringify({ serverTime: Date.now() })
+            });
+
+            const unsub = bus.subscribeUserEvents(user.uid, (evt) => {
+                if (closed) return;
+                stream.writeSSE({
+                    event: evt.type,
+                    data: JSON.stringify(evt)
+                }).catch(() => { closed = true; });
+            });
+
+            const keepAlive = setInterval(() => {
+                if (closed) return;
+                stream.writeSSE({
+                    event: 'ping',
+                    data: String(Date.now())
+                }).catch(() => { closed = true; });
+            }, 15_000);
+
+            try {
+                // Close gracefully at 45s so serverless gateways never terminate abruptly; client seamlessly reconnects.
+                const deadline = Date.now() + 45_000;
+                while (!closed && Date.now() < deadline) {
+                    await stream.sleep(1000);
+                }
+            } finally {
+                clearInterval(keepAlive);
+                unsub();
+            }
+        });
+    });
+
+    const loadPlaybackSnapshot = async (db, uid, deviceId, afterRaw) => {
         const now = Date.now();
-        const [session, devices] = await Promise.all([
-            db.collection('playback_sessions').findOne({ _id: user.uid }),
+        const hasDeviceCursor = Boolean(deviceId && afterRaw !== undefined);
+        const explicitAfter = hasDeviceCursor ? Number(afterRaw) : null;
+        const [session, devices, directCommands] = await Promise.all([
+            db.collection('playback_sessions').findOne({ _id: uid }),
             db.collection('playback_devices')
-                .find({ userId: user.uid, lastSeenAt: { $gt: new Date(now - 45_000) } })
+                .find({ userId: uid, lastSeenAt: { $gt: new Date(now - 45_000) } })
                 .project({ _id: 0, deviceId: 1, name: 1, kind: 1, lastSeenAt: 1 })
                 .sort({ lastSeenAt: -1 })
                 .limit(12)
-                .toArray()
+                .toArray(),
+            hasDeviceCursor
+                ? db.collection('playback_commands')
+                    .find({ userId: uid, targetDeviceId: deviceId, seq: { $gt: explicitAfter }, expiresAt: { $gt: new Date(now) } })
+                    .sort({ seq: 1 })
+                    .limit(20)
+                    .project({ _id: 0, seq: 1, kind: 1, payload: 1 })
+                    .toArray()
+                : Promise.resolve(null)
         ]);
+        const after = afterRaw === undefined ? (session?.commandSeq || 0) : Number(afterRaw);
+        const commands = directCommands !== null
+            ? directCommands
+            : (deviceId
+                ? await db.collection('playback_commands')
+                    .find({ userId: uid, targetDeviceId: deviceId, seq: { $gt: after }, expiresAt: { $gt: new Date(now) } })
+                    .sort({ seq: 1 })
+                    .limit(20)
+                    .project({ _id: 0, seq: 1, kind: 1, payload: 1 })
+                    .toArray()
+                : []);
+        return {
+            serverTime: now,
+            commandSeq: session?.commandSeq || 0,
+            session: session || null,
+            devices,
+            commands
+        };
+    };
+
+    router.get('/playback', async (c) => {
+        const user = c.get('user');
         const deviceId = c.req.query('deviceId') || '';
         const afterRaw = c.req.query('after');
-        const after = afterRaw === undefined ? (session?.commandSeq || 0) : Number(afterRaw);
-        if (deviceId && (!z.string().uuid().safeParse(deviceId).success || !Number.isSafeInteger(after) || after < 0)) {
+        const afterCheck = afterRaw === undefined ? 0 : Number(afterRaw);
+        if (deviceId && (!z.string().uuid().safeParse(deviceId).success || !Number.isSafeInteger(afterCheck) || afterCheck < 0)) {
             return c.json({ success: false, message: 'Invalid playback cursor' }, 400);
         }
-        const commands = deviceId
-            ? await db.collection('playback_commands')
-                .find({ userId: user.uid, targetDeviceId: deviceId, seq: { $gt: after }, expiresAt: { $gt: new Date(now) } })
-                .sort({ seq: 1 })
-                .limit(20)
-                .project({ _id: 0, seq: 1, kind: 1, payload: 1 })
-                .toArray()
-            : [];
-        return c.json({
-            success: true,
-            data: {
-                serverTime: now,
-                commandSeq: session?.commandSeq || 0,
-                session: session || null,
-                devices,
-                commands
+        const waitMsRaw = Number(c.req.query('waitMs') || 0);
+        const waitMs = Number.isFinite(waitMsRaw) && waitMsRaw > 0 ? Math.min(4000, waitMsRaw) : 0;
+
+        const db = await getDatabase();
+        let data = await loadPlaybackSnapshot(db, user.uid, deviceId, afterRaw);
+        if (waitMs > 0 && data.commands.length === 0 && !c.req.raw.signal?.aborted) {
+            const evt = await bus.waitForUserEvent(user.uid, waitMs, c.req.raw.signal);
+            if (evt && !c.req.raw.signal?.aborted) {
+                data = await loadPlaybackSnapshot(db, user.uid, deviceId, afterRaw);
             }
-        });
+        }
+        return c.json({ success: true, data });
     });
 
     router.put('/playback', async (c) => {
@@ -282,6 +443,14 @@ export const createLibraryRoutes = ({
                 update,
                 { upsert: true, returnDocument: 'after' }
             );
+            bus?.emitUserEvent(user.uid, 'playback', {
+                activeDeviceId: result?.activeDeviceId || activeDeviceId,
+                transferId: transferId || null,
+                isPlaying: state.isPlaying,
+                position: state.position,
+                trackId: state.currentTrack?.id || '',
+                serverTime: now.getTime()
+            });
             return c.json({
                 success: true,
                 data: {
@@ -366,6 +535,10 @@ export const createLibraryRoutes = ({
             createdAt: now,
             expiresAt: new Date(now.getTime() + 60_000)
         });
+        bus?.emitUserEvent(user.uid, 'command', { targetDeviceId, seq, kind });
+        if (kind === 'transfer' || kind === 'cancelTransfer') {
+            bus?.emitUserEvent(user.uid, 'playback', { pendingTransferDeviceId: kind === 'transfer' ? targetDeviceId : null });
+        }
         return c.json({ success: true, data: { seq } }, 202);
     });
 
@@ -555,8 +728,10 @@ export const createLibraryRoutes = ({
         if (!deleted.deletedCount) {
             return c.json({ success: false, message: 'Playlist not found' }, 404);
         }
-        await releasePlaylistSlot(db, user.uid);
-        await db.collection('playlist_tracks').deleteMany({ playlistId, userId: user.uid });
+        await Promise.all([
+            releasePlaylistSlot(db, user.uid),
+            db.collection('playlist_tracks').deleteMany({ playlistId, userId: user.uid })
+        ]);
         return c.json({ success: true });
     });
 
@@ -669,11 +844,11 @@ export const createLibraryRoutes = ({
         }
 
         const deleted = await db.collection('playlist_tracks').deleteOne({ playlistId, userId: user.uid, trackId });
-        const remaining = await db.collection('playlist_tracks')
-            .find({ playlistId, userId: user.uid })
-            .sort({ order: 1, addedAt: 1 })
-            .toArray();
-        const nextCover = remaining[0]?.track?.coverImage || remaining[0]?.track?.image || '';
+        const firstTrack = await db.collection('playlist_tracks').findOne(
+            { playlistId, userId: user.uid },
+            { sort: { order: 1, addedAt: 1 }, projection: { 'track.image': 1, 'track.coverImage': 1 } }
+        );
+        const nextCover = firstTrack?.track?.coverImage || firstTrack?.track?.image || '';
         const now = new Date();
         const updated = await db.collection('playlists').findOneAndUpdate(
             { _id: playlistId, userId: user.uid },
@@ -689,6 +864,8 @@ export const createLibraryRoutes = ({
             data: serializePlaylist(updated)
         });
     });
+
+    router.route('/', createHistoryRoutes({ getDatabase, bus }));
 
     return router;
 };

@@ -267,8 +267,13 @@ export class App {
 
         this.app.use('/api/*', async (c, next) => {
             await next();
-            if (c.req.path.startsWith('/api/me')) {
-                c.header('Cache-Control', 'private, no-store');
+            if (c.req.path === '/api/me' || c.req.path.startsWith('/api/me/')) {
+                const existing = c.res.headers.get('cache-control') || '';
+                if (/\bno-transform\b/i.test(existing)) {
+                    c.header('Cache-Control', 'private, no-cache, no-transform');
+                } else {
+                    c.header('Cache-Control', 'private, no-store');
+                }
                 return;
             }
             if (c.req.method === 'GET' && c.res.status === 200 && !c.res.headers.has('cache-control')) {

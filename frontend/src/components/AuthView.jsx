@@ -8,6 +8,7 @@ import {
   Mail,
   User
 } from 'lucide-react'
+import '../styles/landing-auth.css'
 
 function formatFirebaseError(err) {
   const code = err?.code || ''

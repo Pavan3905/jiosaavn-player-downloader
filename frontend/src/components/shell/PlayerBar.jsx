@@ -1,10 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useRef } from 'react'
 import {
   FileText,
   Heart,
   ListMusic,
   Loader2,
   Maximize2,
+  MonitorSpeaker,
   Pause,
   Play,
   Repeat,
@@ -16,12 +17,11 @@ import {
   Volume2,
   VolumeX
 } from 'lucide-react'
-import { useAudioTime } from '../../utils/useAudioTime.js'
+import { useLivePlaybackProgress } from '../../state/PlaybackContext.jsx'
 import { coverUrl, FALLBACK_COVER, formatDuration, handleImageError } from '../../utils/helpers.js'
 import { MarqueeText } from '../MarqueeText.jsx'
 
 export function PlayerBar({
-  audioRef,
   currentTrack,
   isPlaying,
   isBuffering,
@@ -29,8 +29,6 @@ export function PlayerBar({
   repeat,
   volume,
   queueCount,
-  currentTimeOverride,
-  durationOverride,
   isLiked = false,
   onTogglePlayPause,
   onPlayPrev,
@@ -43,55 +41,19 @@ export function PlayerBar({
   onOpenNowPlaying,
   onOpenLyrics,
   onOpenQueue,
+  onOpenDevices,
   onGoToArtist,
   onPreloadNowPlaying
 }) {
-  const audioTime = useAudioTime(audioRef, Boolean(currentTrack))
+  const { currentTime, duration } = useLivePlaybackProgress(Boolean(currentTrack))
   const barRef = useRef(null)
   const draggingRef = useRef(false)
   const touchRef = useRef({ x: 0, y: 0, t: 0, skip: false })
-  const [ambientSrc, setAmbientSrc] = useState('')
-  const [ambientReady, setAmbientReady] = useState(false)
-
-  const rawArtwork = currentTrack?.image || FALLBACK_COVER
-  const thumbArtwork = coverUrl(rawArtwork, 150) || FALLBACK_COVER
-
-  useEffect(() => {
-    if (!currentTrack || !thumbArtwork) {
-      setAmbientSrc('')
-      setAmbientReady(false)
-      return undefined
-    }
-    let alive = true
-    setAmbientReady(false)
-    const img = new Image()
-    img.decoding = 'async'
-    img.onload = () => {
-      if (!alive) return
-      setAmbientSrc(thumbArtwork)
-      requestAnimationFrame(() => {
-        if (alive) setAmbientReady(true)
-      })
-    }
-    img.onerror = () => {
-      if (alive) setAmbientReady(false)
-    }
-    const timer = setTimeout(() => {
-      if (alive) img.src = thumbArtwork
-    }, 80)
-    return () => {
-      alive = false
-      clearTimeout(timer)
-    }
-  }, [currentTrack?.id, thumbArtwork])
 
   if (!currentTrack) return null
 
-  const currentTime = Number.isFinite(currentTimeOverride) ? currentTimeOverride : audioTime.currentTime
-  const duration = Number.isFinite(durationOverride) ? durationOverride : audioTime.duration
-
   const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
-  const artwork = thumbArtwork
+  const artwork = coverUrl(currentTrack.image || FALLBACK_COVER, 150) || FALLBACK_COVER
   const volPct = Math.round(Math.max(0, Math.min(1, volume)) * 100)
 
   const calcPct = (clientX) => {
@@ -115,9 +77,7 @@ export function PlayerBar({
   const onSeekPointerUp = (e) => {
     if (!draggingRef.current) return
     draggingRef.current = false
-    try {
-      e.currentTarget.releasePointerCapture?.(e.pointerId)
-    } catch {}
+    try { e.currentTarget.releasePointerCapture?.(e.pointerId) } catch {}
   }
 
   const onTouchStart = (e) => {
@@ -144,6 +104,16 @@ export function PlayerBar({
     }
   }
 
+  const handleArtistClick = () => {
+    if (window.matchMedia('(max-width: 960px)').matches) {
+      onOpenNowPlaying?.()
+      return
+    }
+    const firstArtist = (currentTrack.artist || '').split(',')[0].trim()
+    if (firstArtist && onGoToArtist) onGoToArtist(firstArtist)
+    else onOpenNowPlaying?.()
+  }
+
   return (
     <footer
       className="player-bar"
@@ -154,92 +124,78 @@ export function PlayerBar({
       }}
       onTouchEnd={onTouchEnd}
     >
-      <div
-        className={`player-bar-ambient ${ambientReady ? 'is-ready' : ''}`}
-        style={ambientSrc ? { backgroundImage: `url(${ambientSrc})` } : undefined}
-        aria-hidden="true"
-      />
-      <div className="mini-edge-progress" aria-hidden="true">
-        <div className="mini-edge-progress-fill" style={{ width: `${pct}%` }} />
+      <div className="mini-progress-edge" aria-hidden="true">
+        <div className="mini-progress-fill" style={{ width: `${pct}%` }} />
       </div>
 
-      {/* Left Zone: Track */}
+      {/* Left: Track artwork, meta & Like */}
       <div className="player-bar-left">
         <button
           type="button"
-          className="player-bar-track-btn"
+          className="player-cover-btn"
           onClick={onOpenNowPlaying}
           aria-label={`Open Now Playing: ${currentTrack.name}`}
         >
           <img
-            className="player-bar-cover"
+            className="player-cover-img"
             src={artwork}
             alt=""
-            width="56"
-            height="56"
+            width="46"
+            height="46"
             decoding="async"
             onError={handleImageError}
           />
+          <span className="player-cover-expand" aria-hidden="true">
+            <Maximize2 size={14} />
+          </span>
         </button>
 
-        <div className="player-bar-meta">
-          <button type="button" className="player-bar-meta-btn" onClick={onOpenNowPlaying}>
-            <span className="player-bar-title-text">
-              <MarqueeText text={currentTrack.name} className="player-bar-marquee" />
-            </span>
-            <span className="player-bar-artist-text">
-              <MarqueeText text={currentTrack.artist} className="player-bar-marquee" />
-            </span>
-          </button>
-
-          <button type="button" className="player-bar-title" onClick={onOpenNowPlaying} title={currentTrack.name}>
-            <MarqueeText text={currentTrack.name} className="player-bar-marquee" />
-          </button>
+        <div className="player-track-meta">
           <button
             type="button"
-            className="player-bar-artist"
-            onClick={() => {
-              if (window.matchMedia('(max-width: 767px)').matches) {
-                onOpenNowPlaying?.()
-                return
-              }
-              const firstArtist = (currentTrack.artist || '').split(',')[0].trim()
-              if (firstArtist && onGoToArtist) onGoToArtist(firstArtist)
-              else onOpenNowPlaying?.()
-            }}
+            className="player-track-title"
+            onClick={onOpenNowPlaying}
+            title={currentTrack.name}
+          >
+            <MarqueeText text={currentTrack.name} className="player-bar-marquee" />
+          </button>
+
+          <button
+            type="button"
+            className="player-track-artist"
+            onClick={handleArtistClick}
             title={currentTrack.artist}
           >
-            <MarqueeText text={currentTrack.artist} className="player-bar-marquee" />
+            <span className="player-artist-btn">{currentTrack.artist}</span>
           </button>
         </div>
 
         {onToggleLike && (
           <button
             type="button"
-            className={`player-icon-btn is-heart ${isLiked ? 'is-liked' : ''}`}
+            className={`player-icon-btn hide-on-mobile-player ${isLiked ? 'is-liked' : ''}`}
             onClick={() => onToggleLike(currentTrack)}
             aria-label={isLiked ? `Unlike ${currentTrack.name}` : `Like ${currentTrack.name}`}
             aria-pressed={isLiked}
             title={isLiked ? 'Unlike (L)' : 'Like (L)'}
           >
-            <Heart size={17} fill={isLiked ? 'currentColor' : 'none'} />
+            <Heart size={16} fill={isLiked ? 'currentColor' : 'none'} />
           </button>
         )}
       </div>
 
-      {/* Center Zone: Transport + Aligned Progress */}
+      {/* Center: Transport + Precision Seek Bar */}
       <div className="player-bar-center">
-        <div className="player-bar-controls">
+        <div className="player-transport">
           <button
             type="button"
-            className={`player-icon-btn is-toggle ${shuffle ? 'is-active' : ''}`}
+            className={`player-icon-btn ${shuffle ? 'is-active' : ''}`}
             onClick={onToggleShuffle}
             aria-label="Shuffle"
             aria-pressed={shuffle}
             title="Shuffle (S)"
           >
-            <Shuffle size={16} />
-            <span className="player-active-dot" aria-hidden="true" />
+            <Shuffle size={15} />
           </button>
 
           <button
@@ -249,22 +205,22 @@ export function PlayerBar({
             aria-label="Previous track"
             title="Previous (Shift + ←)"
           >
-            <SkipBack size={18} fill="currentColor" />
+            <SkipBack size={17} fill="currentColor" />
           </button>
 
           <button
             type="button"
-            className={`player-primary-btn ${isPlaying ? 'is-playing' : ''}`}
+            className={`player-play-btn ${isPlaying ? 'is-playing' : ''}`}
             onClick={onTogglePlayPause}
             aria-label={isBuffering ? 'Buffering' : isPlaying ? 'Pause' : 'Play'}
             title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
           >
             {isBuffering ? (
-              <Loader2 size={18} className="spin" />
+              <Loader2 size={17} className="spin" />
             ) : isPlaying ? (
-              <Pause size={18} fill="currentColor" />
+              <Pause size={17} fill="currentColor" />
             ) : (
-              <Play size={18} fill="currentColor" />
+              <Play size={17} fill="currentColor" />
             )}
           </button>
 
@@ -275,27 +231,26 @@ export function PlayerBar({
             aria-label="Next track"
             title="Next (Shift + →)"
           >
-            <SkipForward size={18} fill="currentColor" />
+            <SkipForward size={17} fill="currentColor" />
           </button>
 
           <button
             type="button"
-            className={`player-icon-btn is-toggle ${repeat !== 'none' ? 'is-active' : ''}`}
+            className={`player-icon-btn ${repeat !== 'none' ? 'is-active' : ''}`}
             onClick={onToggleRepeat}
             aria-label={`Repeat: ${repeat}`}
             aria-pressed={repeat !== 'none'}
             title={`Repeat: ${repeat} (R)`}
           >
-            {repeat === 'one' ? <Repeat1 size={16} /> : <Repeat size={16} />}
-            <span className="player-active-dot" aria-hidden="true" />
+            {repeat === 'one' ? <Repeat1 size={15} /> : <Repeat size={15} />}
           </button>
         </div>
 
-        <div className="player-bar-seek">
-          <span className="player-bar-time">{formatDuration(currentTime)}</span>
+        <div className="player-seek-row">
+          <span className="player-time">{formatDuration(currentTime)}</span>
           <div
             ref={barRef}
-            className="player-bar-track"
+            className="player-seek-track"
             role="slider"
             tabIndex={0}
             aria-label="Playback position"
@@ -318,37 +273,49 @@ export function PlayerBar({
               }
             }}
           >
-            <div className="player-bar-rail">
-              <div className="player-bar-fill" style={{ width: `${pct}%` }} />
+            <div className="player-seek-rail">
+              <div className="player-seek-fill" style={{ width: `${pct}%` }} />
             </div>
-            <div className="player-bar-thumb" style={{ left: `${pct}%` }} />
+            <div className="player-seek-thumb" style={{ left: `${pct}%` }} />
           </div>
-          <span className="player-bar-time">{formatDuration(duration)}</span>
+          <span className="player-time">{formatDuration(duration)}</span>
         </div>
       </div>
 
-      {/* Right Zone: Utilities + Mobile MiniPlayer controls */}
+      {/* Right: Desktop Utilities + Mobile Mini Actions */}
       <div className="player-bar-right">
         <button
           type="button"
           className="player-icon-btn hide-on-mobile-player"
           onClick={onOpenLyrics}
           aria-label="Open lyrics in Now Playing"
-          title="Lyrics (L)"
+          title="Lyrics (Y)"
         >
-          <FileText size={17} />
+          <FileText size={16} />
         </button>
 
         <button
           type="button"
-          className="player-icon-btn player-queue-btn hide-on-mobile-player"
+          className="player-icon-btn hide-on-mobile-player"
           onClick={onOpenQueue}
           aria-label={`Open queue (${queueCount} tracks)`}
           title="Queue (Q)"
         >
-          <ListMusic size={17} />
+          <ListMusic size={16} />
           {queueCount > 0 && <span className="player-queue-count">{queueCount > 99 ? '99+' : queueCount}</span>}
         </button>
+
+        {onOpenDevices && (
+          <button
+            type="button"
+            className="player-icon-btn hide-on-mobile-player"
+            onClick={onOpenDevices}
+            aria-label="Devices"
+            title="Devices"
+          >
+            <MonitorSpeaker size={16} />
+          </button>
+        )}
 
         <div className="player-vol-wrap hide-on-mobile-player">
           <button
@@ -358,7 +325,7 @@ export function PlayerBar({
             aria-label={volume === 0 ? 'Unmute' : 'Mute'}
             title="Mute (M)"
           >
-            {volume === 0 ? <VolumeX size={17} /> : volume < 0.45 ? <Volume1 size={17} /> : <Volume2 size={17} />}
+            {volume === 0 ? <VolumeX size={16} /> : volume < 0.45 ? <Volume1 size={16} /> : <Volume2 size={16} />}
           </button>
 
           <div className="player-vol-slider-box">
@@ -383,10 +350,9 @@ export function PlayerBar({
           aria-label="Expand Now Playing"
           title="Expand Now Playing (F)"
         >
-          <Maximize2 size={16} />
+          <Maximize2 size={15} />
         </button>
 
-        {/* Compact mobile controls (<640px) */}
         <div className="mini-player-actions">
           <button
             type="button"
@@ -405,11 +371,11 @@ export function PlayerBar({
             aria-label={isBuffering ? 'Buffering' : isPlaying ? 'Pause' : 'Play'}
           >
             {isBuffering ? (
-              <Loader2 size={19} className="spin" />
+              <Loader2 size={18} className="spin" />
             ) : isPlaying ? (
-              <Pause size={19} fill="currentColor" />
+              <Pause size={18} fill="currentColor" />
             ) : (
-              <Play size={19} fill="currentColor" />
+              <Play size={18} fill="currentColor" />
             )}
           </button>
 

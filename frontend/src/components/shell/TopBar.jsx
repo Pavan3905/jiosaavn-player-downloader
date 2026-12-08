@@ -1,16 +1,13 @@
 import React from 'react'
-import { ChevronLeft, Music2, Search } from 'lucide-react'
+import { ChevronLeft, Music2 } from 'lucide-react'
 import { GlobalSearch } from './GlobalSearch.jsx'
 import { ProfileMenu } from './ProfileMenu.jsx'
 
 export function TopBar({
   isScrolled = false,
-  pageTitle = 'Home',
   canGoBack = false,
+  backLabel = 'Back',
   onGoBack,
-  onOpenMobileSearch,
-  mobileSearchActive = false,
-  mobileSearchLabel = 'Search music',
   searchInputValue,
   onSearchChange,
   onSearchSubmit,
@@ -35,19 +32,20 @@ export function TopBar({
           {canGoBack && onGoBack ? (
             <button
               type="button"
-              className="topbar-icon-btn"
+              className="topbar-back-btn"
               onClick={onGoBack}
-              aria-label="Back"
-              title="Back"
+              aria-label={`Back to ${backLabel || 'previous page'}`}
+              title={`Back to ${backLabel || 'previous'}`}
             >
-              <ChevronLeft size={19} />
+              <ChevronLeft size={18} />
+              <span>{backLabel || 'Back'}</span>
             </button>
-          ) : null}
-
-          <div className="topbar-mobile-brand">
-            <span className="brand-badge is-sm"><Music2 size={14} /></span>
-            <span className="topbar-mobile-title">{pageTitle}</span>
-          </div>
+          ) : (
+            <div className="topbar-mobile-brand">
+              <span className="brand-badge is-sm"><Music2 size={14} /></span>
+              <span className="topbar-mobile-title">music</span>
+            </div>
+          )}
         </div>
 
         <div className="topbar-desktop-search">
@@ -64,16 +62,6 @@ export function TopBar({
         </div>
 
         <div className="topbar-right">
-          <button
-            type="button"
-            className={`topbar-mobile-search-btn ${mobileSearchActive ? 'is-active' : ''}`}
-            onClick={onOpenMobileSearch}
-            aria-label={mobileSearchLabel}
-            aria-pressed={mobileSearchLabel !== 'Search music' ? mobileSearchActive : undefined}
-            title={mobileSearchLabel}
-          >
-            <Search size={20} />
-          </button>
           <ProfileMenu
             user={user}
             themePreference={themePreference}

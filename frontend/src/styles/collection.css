@@ -1,0 +1,141 @@
+/* ==========================================================================
+   Collection Detail Hero (Playlist, Album, Artist, Liked Songs)
+   ========================================================================== */
+
+.collection-page { display: flex; flex-direction: column; gap: 16px; }
+
+.collection-hero {
+  position: relative;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  overflow: hidden;
+  padding: 22px 24px;
+  box-shadow: var(--shadow-md);
+}
+.collection-ambient-glow {
+  position: absolute;
+  inset: -28px;
+  background-size: cover;
+  background-position: center;
+  filter: blur(52px) saturate(110%);
+  opacity: .18;
+  pointer-events: none;
+}
+[data-theme="light"] .collection-ambient-glow { opacity: .09; }
+
+.collection-main {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+.collection-cover-box {
+  width: 164px;
+  height: 164px;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--surface-active);
+  box-shadow: var(--shadow-lg);
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+.collection-cover-box.artist-circle { border-radius: 50%; }
+.collection-cover-box.is-liked-cover {
+  background: linear-gradient(145deg, var(--accent-soft), var(--surface));
+  color: var(--accent-text);
+}
+.collection-art { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.collection-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.collection-kicker {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: var(--accent-text);
+}
+.collection-title {
+  margin: 0;
+  font-size: clamp(20px, 2.5vw, 30px);
+  font-weight: 700;
+  letter-spacing: -.03em;
+  line-height: 1.18;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.collection-submeta {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.collection-rename-form { display: flex; align-items: center; gap: 6px; max-width: 380px; }
+.collection-rename-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  background: var(--bg-soft);
+  border: 1px solid var(--border-strong);
+  font-size: 15px;
+  font-weight: 600;
+}
+.btn-collection-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  display: grid;
+  place-items: center;
+}
+
+.collection-actions {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.btn-collection-play {
+  height: 36px;
+  padding: 0 18px;
+  border-radius: var(--r-pill);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-ink);
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.btn-collection-play:hover { background: var(--btn-primary-hover); }
+.btn-collection-action {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.btn-collection-action:hover { background: var(--surface-3); }
+.btn-collection-action.is-danger { background: rgba(248, 113, 113, .14); color: var(--danger); }
+
+@media (max-width: 640px) {
+  .collection-hero { padding: 16px; }
+  .collection-main { gap: 14px; }
+  .collection-cover-box { width: 98px; height: 98px; border-radius: var(--r-sm); }
+  .collection-title { font-size: 18px; }
+  .btn-collection-play, .btn-collection-action { height: 34px; padding: 0 12px; font-size: 12.5px; }
+}

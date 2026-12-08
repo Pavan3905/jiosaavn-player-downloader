@@ -1,5 +1,4 @@
-export var ApiContextEnum;
-(function (ApiContextEnum) {
-    ApiContextEnum["ANDROID"] = "android";
-    ApiContextEnum["WEB6DOT0"] = "web6dot0";
-})(ApiContextEnum || (ApiContextEnum = {}));
+export const ApiContextEnum = Object.freeze({
+    ANDROID: 'android',
+    WEB6DOT0: 'web6dot0'
+});

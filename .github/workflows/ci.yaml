@@ -24,7 +24,8 @@ jobs:
 
       - name: Install Dependencies
         run: |
-          npm install
+          npm ci
+          npm --prefix backend ci
           npm --prefix frontend ci
 
       - name: Run Tests

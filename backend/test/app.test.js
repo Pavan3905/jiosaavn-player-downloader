@@ -1,14 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { Hono } from 'hono'
 import app, { App } from '../src/app.js'
-import { createLibraryRoutes } from '../src/modules/library/library.routes.js'
+import { ObjectId } from 'mongodb'
+import { createLibraryRoutes, TrackSnapshotSchema } from '../src/modules/library/library.routes.js'
+import { createPlaybackBus } from '../src/modules/library/playback-bus.js'
 import { rankSongs, pickTopResult, getReleaseTimestamp } from '../src/modules/search/helpers/search-rank.helper.js'
 import { SongService, pickBestLrclibMatch } from '../src/modules/songs/services/song.service.js'
 import { createSongPayload } from '../src/modules/songs/helpers/song.helper.js'
 import { sanitizeHomeText, dedupeFeedItems } from '../src/common/helpers/home.helper.js'
 import { parseLrcLyrics, normalizeTrack, getAudioCandidates, decodeHtmlEntities, dedupeMediaItems, fetchLyricsCached } from '../../frontend/src/utils/helpers.js'
 import { tagMp4 } from '../../frontend/src/utils/audioTagger.js'
-import { TrackSnapshotSchema } from '../src/modules/library/library.routes.js'
 
 test('API health root returns music API banner', async () => {
   const res = await app.request('/')
@@ -625,4 +627,543 @@ test('playback transfer keeps source device active until target device confirms 
   assert.equal(takeoverRes.status, 200)
   assert.equal(sessionDoc.activeDeviceId, deviceA)
   assert.equal(sessionDoc.position, 132.4)
+})
+
+function createMemoryDb(initial = {}) {
+  const cloneVal = (v) => {
+    if (v === null || typeof v !== 'object') return v
+    if (v instanceof Date) return new Date(v.getTime())
+    if (v instanceof ObjectId) return new ObjectId(v.toHexString())
+    if (Array.isArray(v)) return v.map(cloneVal)
+    const out = {}
+    for (const [k, val] of Object.entries(v)) out[k] = cloneVal(val)
+    return out
+  }
+  const stores = new Map()
+  for (const [name, docs] of Object.entries(initial)) {
+    stores.set(name, docs.map(cloneVal))
+  }
+  const getStore = (name) => {
+    if (!stores.has(name)) stores.set(name, [])
+    return stores.get(name)
+  }
+  const sameVal = (a, b) => {
+    if (a === b) return true
+    if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime()
+    if (a && b && typeof a.equals === 'function') return a.equals(b)
+    return false
+  }
+  const matchesFilter = (doc, filter = {}) => {
+    for (const [key, cond] of Object.entries(filter)) {
+      if (key === '$or') {
+        if (!Array.isArray(cond) || !cond.some((sub) => matchesFilter(doc, sub))) return false
+        continue
+      }
+      const val = doc[key]
+      if (cond && typeof cond === 'object' && !(cond instanceof Date) && typeof cond.equals !== 'function') {
+        if ('$exists' in cond) {
+          const exists = val !== undefined
+          if (Boolean(cond.$exists) !== exists) return false
+        }
+        if ('$gt' in cond) {
+          const left = val instanceof Date ? val.getTime() : Number(val)
+          const right = cond.$gt instanceof Date ? cond.$gt.getTime() : Number(cond.$gt)
+          if (!(left > right)) return false
+        }
+        if ('$lte' in cond) {
+          const left = val instanceof Date ? val.getTime() : Number(val)
+          const right = cond.$lte instanceof Date ? cond.$lte.getTime() : Number(cond.$lte)
+          if (!(left <= right)) return false
+        }
+        if ('$in' in cond) {
+          if (!cond.$in.some((item) => sameVal(val, item))) return false
+        }
+        continue
+      }
+      if (!sameVal(val, cond)) return false
+    }
+    return true
+  }
+  const applyProjection = (doc, proj) => {
+    if (!doc || !proj) return doc
+    const entries = Object.entries(proj)
+    const includeKeys = entries.filter(([, v]) => v === 1).map(([k]) => k)
+    const excludeKeys = entries.filter(([, v]) => v === 0).map(([k]) => k)
+    if (includeKeys.length > 0) {
+      const out = {}
+      if (!excludeKeys.includes('_id') && '_id' in doc) out._id = doc._id
+      for (const path of includeKeys) {
+        const [head, nested] = path.split('.')
+        if (nested && doc[head] && typeof doc[head] === 'object') {
+          out[head] = { ...(out[head] || {}), [nested]: doc[head][nested] }
+        } else if (path in doc) {
+          out[path] = doc[path]
+        }
+      }
+      return out
+    }
+    const clone = { ...doc }
+    for (const k of excludeKeys) delete clone[k]
+    return clone
+  }
+  const sortDocs = (docs, sortSpec) => {
+    if (!sortSpec) return docs
+    const rules = Object.entries(sortSpec)
+    return [...docs].sort((a, b) => {
+      for (const [k, dir] of rules) {
+        const av = a[k] instanceof Date ? a[k].getTime() : (a[k] ?? 0)
+        const bv = b[k] instanceof Date ? b[k].getTime() : (b[k] ?? 0)
+        if (av !== bv) return av > bv ? dir : -dir
+      }
+      return 0
+    })
+  }
+  const applyUpdate = (target, update = {}, isInsert = false) => {
+    if (isInsert && update.$setOnInsert) {
+      Object.assign(target, cloneVal(update.$setOnInsert))
+    }
+    if (update.$set) {
+      Object.assign(target, cloneVal(update.$set))
+    }
+    if (update.$inc) {
+      for (const [k, delta] of Object.entries(update.$inc)) {
+        target[k] = Number(target[k] || 0) + Number(delta)
+      }
+    }
+    if (update.$unset) {
+      for (const k of Object.keys(update.$unset)) {
+        delete target[k]
+      }
+    }
+    return target
+  }
+
+  return {
+    stores,
+    collection: (name) => {
+      const list = getStore(name)
+      return {
+        find(filter = {}) {
+          let _proj = null
+          let _sort = null
+          let _skip = 0
+          let _limit = Infinity
+          return {
+            project(p) { _proj = p; return this },
+            sort(s) { _sort = s; return this },
+            skip(n) { _skip = n; return this },
+            limit(n) { _limit = n; return this },
+            async toArray() {
+              const matched = sortDocs(list.filter((d) => matchesFilter(d, filter)), _sort)
+              return matched.slice(_skip, _skip + _limit).map((d) => applyProjection(d, _proj))
+            }
+          }
+        },
+        async findOne(filter = {}, options = {}) {
+          const matched = sortDocs(list.filter((d) => matchesFilter(d, filter)), options.sort)
+          return matched[0] ? applyProjection(matched[0], options.projection) : null
+        },
+        async insertOne(doc) {
+          const cloned = cloneVal(doc)
+          list.push(cloned)
+          return { insertedId: cloned._id }
+        },
+        async updateOne(filter, update, options = {}) {
+          const idx = list.findIndex((d) => matchesFilter(d, filter))
+          if (idx >= 0) {
+            applyUpdate(list[idx], update, false)
+            return { matchedCount: 1, modifiedCount: 1 }
+          }
+          if (options.upsert) {
+            const seed = {}
+            for (const [k, v] of Object.entries(filter)) {
+              if (!k.startsWith('$') && (typeof v !== 'object' || v instanceof Date || typeof v?.equals === 'function')) {
+                seed[k] = v
+              }
+            }
+            applyUpdate(seed, update, true)
+            list.push(seed)
+            return { matchedCount: 0, upsertedCount: 1 }
+          }
+          return { matchedCount: 0, modifiedCount: 0 }
+        },
+        async findOneAndUpdate(filter, update, options = {}) {
+          let idx = list.findIndex((d) => matchesFilter(d, filter))
+          if (idx < 0 && options.upsert) {
+            const seed = {}
+            for (const [k, v] of Object.entries(filter)) {
+              if (!k.startsWith('$') && (typeof v !== 'object' || v instanceof Date || typeof v?.equals === 'function')) {
+                seed[k] = v
+              }
+            }
+            applyUpdate(seed, update, true)
+            list.push(seed)
+            idx = list.length - 1
+          } else if (idx >= 0) {
+            applyUpdate(list[idx], update, false)
+          }
+          if (idx < 0) return null
+          return cloneVal(list[idx])
+        },
+        async deleteOne(filter) {
+          const idx = list.findIndex((d) => matchesFilter(d, filter))
+          if (idx < 0) return { deletedCount: 0 }
+          list.splice(idx, 1)
+          return { deletedCount: 1 }
+        },
+        async deleteMany(filter) {
+          let deletedCount = 0
+          for (let i = list.length - 1; i >= 0; i--) {
+            if (matchesFilter(list[i], filter)) {
+              list.splice(i, 1)
+              deletedCount++
+            }
+          }
+          return { deletedCount }
+        },
+        async bulkWrite(ops = []) {
+          for (const op of ops) {
+            if (op.updateOne) {
+              await this.updateOne(op.updateOne.filter, op.updateOne.update, { upsert: op.updateOne.upsert })
+            }
+          }
+          return { ok: 1 }
+        }
+      }
+    }
+  }
+}
+
+test('TrackSnapshotSchema accepts trusted saavncdn resolvedUrl and rejects untrusted URLs', () => {
+  const valid = TrackSnapshotSchema.safeParse({
+    id: 'trk-1',
+    name: 'Valid Track',
+    resolvedUrl: 'https://aac.saavncdn.com/123/audio_320.mp4'
+  })
+  assert.equal(valid.success, true)
+
+  const httpUrl = TrackSnapshotSchema.safeParse({
+    id: 'trk-2',
+    name: 'Http Track',
+    resolvedUrl: 'http://aac.saavncdn.com/123/audio_320.mp4'
+  })
+  assert.equal(httpUrl.success, false)
+
+  const evilDomain = TrackSnapshotSchema.safeParse({
+    id: 'trk-3',
+    name: 'Evil Track',
+    resolvedUrl: 'https://evil.example.com/payload.mp4'
+  })
+  assert.equal(evilDomain.success, false)
+})
+
+test('GET /bootstrap returns consolidated library, playback, and history state in one request', async () => {
+  const playlistId = new ObjectId()
+  const now = new Date()
+  const deviceId = '6b8a8aa0-2137-4c48-b21c-a020530e0022'
+  const db = createMemoryDb({
+    liked_songs: [{ userId: 'u-boot', trackId: 't-1', track: { id: 't-1', name: 'Liked Song' }, createdAt: now }],
+    playlists: [{ _id: playlistId, userId: 'u-boot', name: 'Favourites', trackCount: 2, cover: 'https://c.saavncdn.com/1.jpg', createdAt: now, updatedAt: now }],
+    playback_sessions: [{ _id: 'u-boot', activeDeviceId: deviceId, deviceName: 'Desktop', commandSeq: 3, isPlaying: true, position: 41.5, currentTrack: { id: 't-1', name: 'Liked Song' } }],
+    playback_devices: [{ userId: 'u-boot', deviceId, name: 'Desktop', kind: 'computer', lastSeenAt: now }],
+    playback_commands: [{ userId: 'u-boot', targetDeviceId: deviceId, seq: 4, kind: 'seek', payload: { seconds: 90 }, expiresAt: new Date(now.getTime() + 30_000) }],
+    listening_history: [{ _id: 'u-boot:h-1', userId: 'u-boot', entryId: 'h-1', trackId: 't-1', title: 'Liked Song', playedAt: now, lastPositionSeconds: 41 }],
+    user_preferences: [{ _id: 'u-boot', historyPaused: false, pinnedContexts: [{ key: 'album:1', kind: 'album', id: '1', name: 'Best Album', image: '', sub: '' }] }]
+  })
+  const bus = createPlaybackBus()
+  const routes = createLibraryRoutes({
+    isConfigured: () => true,
+    verifyToken: async () => ({ uid: 'u-boot' }),
+    getDatabase: async () => db,
+    bus
+  })
+
+  const res = await routes.request(`/bootstrap?deviceId=${deviceId}&after=3`, {
+    headers: { Authorization: 'Bearer tok' }
+  })
+  assert.equal(res.status, 200)
+  const json = await res.json()
+  assert.equal(json.data.library.likes.length, 1)
+  assert.equal(json.data.library.playlists[0].name, 'Favourites')
+  assert.equal(json.data.playback.commandSeq, 3)
+  assert.equal(json.data.playback.commands[0].seq, 4)
+  assert.equal(json.data.playback.devices.length, 1)
+  assert.equal(json.data.history.entries[0].id, 'h-1')
+  assert.equal(json.data.history.pinnedContexts.length, 1)
+})
+
+test('GET /playback/events pushes SSE ready + live command/playback events and DELETE /playback/devices/:id emits disconnect', async () => {
+  const db = createMemoryDb()
+  const bus = createPlaybackBus()
+  const deviceId = '7b8a8aa0-2137-4c48-b21c-a020530e0033'
+  const routes = createLibraryRoutes({
+    isConfigured: () => true,
+    verifyToken: async () => ({ uid: 'u-sse' }),
+    getDatabase: async () => db,
+    bus
+  })
+
+  await routes.request('/playback/devices', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ deviceId, name: 'Phone', kind: 'phone' })
+  })
+
+  const ctrl = new AbortController()
+  const res = await routes.request('/playback/events', {
+    headers: { Authorization: 'Bearer tok' },
+    signal: ctrl.signal
+  })
+  assert.equal(res.status, 200)
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let sseText = ''
+  const firstChunk = await reader.read()
+  sseText += decoder.decode(firstChunk.value || new Uint8Array(), { stream: true })
+  assert.match(sseText, /event: ready/)
+
+  // Emit live playback update and disconnect device via HTTP DELETE
+  const delRes = await routes.request(`/playback/devices/${deviceId}`, {
+    method: 'DELETE',
+    headers: { Authorization: 'Bearer tok' }
+  })
+  assert.equal(delRes.status, 200)
+  assert.equal(db.stores.get('playback_devices').length, 0)
+
+  bus.emitUserEvent('u-sse', 'command', { targetDeviceId: deviceId, seq: 9, kind: 'toggle' })
+  const nextChunk = await reader.read()
+  sseText += decoder.decode(nextChunk.value || new Uint8Array(), { stream: true })
+  assert.match(sseText, /event: devices/)
+  assert.match(sseText, /disconnect/)
+
+  ctrl.abort()
+  await reader.cancel().catch(() => {})
+})
+
+test('Account history lifecycle endpoints persist entries, merge, batch-delete, restore, preferences, and emit bus events', async () => {
+  const db = createMemoryDb()
+  const bus = createPlaybackBus()
+  const observedEvents = []
+  const unsub = bus.subscribeUserEvents('u-hist', (evt) => observedEvents.push(evt))
+
+  const routes = createLibraryRoutes({
+    isConfigured: () => true,
+    verifyToken: async () => ({ uid: 'u-hist' }),
+    getDatabase: async () => db,
+    bus
+  })
+
+  const entry1 = {
+    id: 'hist-1',
+    trackId: 'trk-1',
+    title: 'Midnight Song',
+    artist: 'Artist A',
+    duration: 210,
+    playedAt: new Date(Date.now() - 5000).toISOString(),
+    lastPositionSeconds: 45,
+    listenedSeconds: 45
+  }
+  const addRes = await routes.request('/history', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+    body: JSON.stringify(entry1)
+  })
+  assert.equal(addRes.status, 201)
+
+  const patchRes = await routes.request('/history/hist-1', {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ lastPositionSeconds: 195, listenedSeconds: 195, completed: true })
+  })
+  assert.equal(patchRes.status, 200)
+  const patchJson = await patchRes.json()
+  assert.equal(patchJson.data.lastPositionSeconds, 195)
+  assert.equal(patchJson.data.completed, true)
+
+  const mergeRes = await routes.request('/history/merge', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      entries: [entry1, { id: 'hist-2', trackId: 'trk-2', title: 'Dawn Song', duration: 180 }],
+      paused: true
+    })
+  })
+  assert.equal(mergeRes.status, 200)
+  const mergeJson = await mergeRes.json()
+  assert.equal(mergeJson.data.entries.length, 2)
+  assert.equal(mergeJson.data.paused, true)
+  // Merge uses $setOnInsert so already-completed hist-1 retains completed state
+  assert.equal(mergeJson.data.entries.find((e) => e.id === 'hist-1').completed, true)
+
+  const prefRes = await routes.request('/preferences', {
+    method: 'PUT',
+    headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      paused: false,
+      pinnedContexts: [{ key: 'playlist:p1', kind: 'playlist', id: 'p1', name: 'Roadtrip', image: '', sub: '4 songs' }]
+    })
+  })
+  assert.equal(prefRes.status, 200)
+  const prefJson = await prefRes.json()
+  assert.equal(prefJson.data.paused, false)
+  assert.equal(prefJson.data.pinnedContexts[0].id, 'p1')
+
+  const batchDelRes = await routes.request('/history/batch-delete', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids: ['hist-2'] })
+  })
+  assert.equal(batchDelRes.status, 200)
+
+  const restoreRes = await routes.request('/history/restore', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ entries: [{ id: 'hist-2', trackId: 'trk-2', title: 'Dawn Song', duration: 180 }] })
+  })
+  assert.equal(restoreRes.status, 200)
+
+  const singleDelRes = await routes.request('/history/hist-1', {
+    method: 'DELETE',
+    headers: { Authorization: 'Bearer tok' }
+  })
+  assert.equal(singleDelRes.status, 200)
+
+  const getRes = await routes.request('/history', {
+    headers: { Authorization: 'Bearer tok' }
+  })
+  assert.equal(getRes.status, 200)
+  const getJson = await getRes.json()
+  assert.equal(getJson.data.entries.length, 1)
+  assert.equal(getJson.data.entries[0].id, 'hist-2')
+
+  const clearRes = await routes.request('/history', {
+    method: 'DELETE',
+    headers: { Authorization: 'Bearer tok' }
+  })
+  assert.equal(clearRes.status, 200)
+  assert.equal(db.stores.get('listening_history').length, 0)
+  assert.ok(observedEvents.some((e) => e.action === 'clear'))
+  unsub()
+})
+
+test('DELETE /playlists/:id/tracks/:trackId selects next ordered cover via single findOne projection', async () => {
+  const playlistId = new ObjectId()
+  let usedFullScan = false
+  const db = createMemoryDb({
+    playlists: [{ _id: playlistId, userId: 'u-pl', name: 'Mix', trackCount: 2, cover: 'https://c.saavncdn.com/first.jpg', createdAt: new Date(), updatedAt: new Date() }],
+    playlist_tracks: [
+      { playlistId, userId: 'u-pl', trackId: 't-first', order: 1, addedAt: new Date(1000), track: { id: 't-first', image: 'https://c.saavncdn.com/first.jpg' } },
+      { playlistId, userId: 'u-pl', trackId: 't-second', order: 2, addedAt: new Date(2000), track: { id: 't-second', coverImage: 'https://c.saavncdn.com/second.jpg' } }
+    ]
+  })
+  const origCollection = db.collection
+  db.collection = (name) => {
+    const col = origCollection(name)
+    if (name === 'playlist_tracks') {
+      const origFind = col.find.bind(col)
+      col.find = (...args) => {
+        usedFullScan = true
+        return origFind(...args)
+      }
+    }
+    return col
+  }
+
+  const routes = createLibraryRoutes({
+    isConfigured: () => true,
+    verifyToken: async () => ({ uid: 'u-pl' }),
+    getDatabase: async () => db,
+    bus: createPlaybackBus()
+  })
+
+  const res = await routes.request(`/playlists/${playlistId}/tracks/t-first`, {
+    method: 'DELETE',
+    headers: { Authorization: 'Bearer tok' }
+  })
+  assert.equal(res.status, 200)
+  const json = await res.json()
+  assert.equal(json.data.trackCount, 1)
+  assert.equal(json.data.cover, 'https://c.saavncdn.com/second.jpg')
+  assert.equal(usedFullScan, false)
+})
+
+test('GET /playback?waitMs wakes immediately when bus emits a user command', async () => {
+  const deviceId = '8b8a8aa0-2137-4c48-b21c-a020530e0044'
+  const db = createMemoryDb({
+    playback_sessions: [{ _id: 'u-wait', activeDeviceId: deviceId, commandSeq: 1, isPlaying: true, currentTrack: { id: 's1', name: 'Song 1' } }],
+    playback_devices: [{ userId: 'u-wait', deviceId, name: 'Laptop', kind: 'computer', lastSeenAt: new Date() }],
+    playback_commands: []
+  })
+  const bus = createPlaybackBus()
+  const routes = createLibraryRoutes({
+    isConfigured: () => true,
+    verifyToken: async () => ({ uid: 'u-wait' }),
+    getDatabase: async () => db,
+    bus
+  })
+
+  const startedAt = Date.now()
+  setTimeout(async () => {
+    await db.collection('playback_commands').insertOne({
+      userId: 'u-wait',
+      targetDeviceId: deviceId,
+      seq: 2,
+      kind: 'toggle',
+      payload: {},
+      expiresAt: new Date(Date.now() + 30_000)
+    })
+    bus.emitUserEvent('u-wait', 'command', { targetDeviceId: deviceId, seq: 2, kind: 'toggle' })
+  }, 30)
+
+  const res = await routes.request(`/playback?deviceId=${deviceId}&after=1&waitMs=2000`, {
+    headers: { Authorization: 'Bearer tok' }
+  })
+  const elapsed = Date.now() - startedAt
+  assert.equal(res.status, 200)
+  const json = await res.json()
+  assert.equal(json.data.commands.length, 1)
+  assert.equal(json.data.commands[0].seq, 2)
+  assert.ok(elapsed < 1000, `Expected long-poll wakeup in <1000ms, took ${elapsed}ms`)
+})
+
+test('OpenAPI /swagger and /docs render cleanly and /api/* preserves no-transform for SSE', async () => {
+  const swaggerRes = await app.request('/swagger')
+  assert.equal(swaggerRes.status, 200)
+  const doc = await swaggerRes.json()
+  assert.equal(doc.openapi, '3.1.0')
+  assert.ok(doc.paths['/api/songs'] || doc.paths['/api/albums'])
+
+  const docsRes = await app.request('/docs')
+  assert.equal(docsRes.status, 200)
+
+  const probeController = new Hono()
+  probeController.get('/me/playback/events-probe', (c) => {
+    c.header('Cache-Control', 'no-cache, no-transform')
+    return c.text('event: ready\ndata: {}\n\n', 200, { 'Content-Type': 'text/event-stream' })
+  })
+  const sseTestApp = new App([{ controller: probeController, initRoutes() {} }]).getApp()
+  const sseRes = await sseTestApp.request('/api/me/playback/events-probe')
+  assert.equal(sseRes.status, 200)
+  assert.equal(sseRes.headers.get('cache-control'), 'private, no-cache, no-transform')
+})
+
+test('server entrypoint skips HTTP listener under VERCEL=1 and exports app with maxDuration=60', async () => {
+  const origVercel = process.env.VERCEL
+  const origMongo = process.env.MONGODB_URI
+  const origFetch = globalThis.fetch
+  process.env.VERCEL = '1'
+  process.env.MONGODB_URI = ''
+  globalThis.fetch = async () => new Response(JSON.stringify({}), { status: 200 })
+  try {
+    const mod = await import('../src/server.js?vercelTest=1')
+    assert.equal(mod.maxDuration, 60)
+    assert.equal(typeof mod.default?.fetch, 'function')
+  } finally {
+    globalThis.fetch = origFetch
+    if (origVercel === undefined) delete process.env.VERCEL
+    else process.env.VERCEL = origVercel
+    if (origMongo === undefined) delete process.env.MONGODB_URI
+    else process.env.MONGODB_URI = origMongo
+  }
 })

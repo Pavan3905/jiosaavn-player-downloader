@@ -3,6 +3,7 @@ import { Clock3, FolderPlus, ListMusic, Pause, Play, Search, Trash2, X } from 'l
 import { HistoryFilters } from './HistoryFilters.jsx'
 import { HistoryRow } from './HistoryRow.jsx'
 import { ConfirmDialog } from './ConfirmDialog.jsx'
+import '../../styles/library-history.css'
 
 const PAGE_CHUNK = 50
 const VIRTUAL_THRESHOLD = 100
@@ -147,6 +148,16 @@ export function HistoryPage({
         <h1 className="history-page-title">History</h1>
 
         <div className="history-tools">
+          <button
+            type="button"
+            className="history-search-trigger"
+            onClick={() => setLocalSearchOpen((v) => !v)}
+            aria-label="Search history"
+            aria-expanded={mobileSearchOpen}
+          >
+            <Search size={15} />
+          </button>
+
           <div className={`history-search-box ${mobileSearchOpen || query ? 'is-open' : ''}`}>
             <Search size={15} />
             <input

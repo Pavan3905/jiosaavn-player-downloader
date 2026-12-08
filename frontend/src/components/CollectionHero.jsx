@@ -7,6 +7,7 @@ export function CollectionHero({
   onPlayAll,
   onShuffleAll,
   onDownloadAll,
+  onCancelDownloadAll,
   isDownloadingAll,
   onRenameCollection,
   onDeleteCollection
@@ -132,13 +133,12 @@ export function CollectionHero({
               <button
                 type="button"
                 className="btn-collection-action"
-                onClick={onDownloadAll}
-                disabled={isDownloadingAll}
-                title="Download all tracks"
-                aria-label={`Download all tracks in ${collection.name}`}
+                onClick={isDownloadingAll ? onCancelDownloadAll : onDownloadAll}
+                title={isDownloadingAll ? 'Cancel batch download' : 'Download all tracks'}
+                aria-label={isDownloadingAll ? `Cancel downloading ${collection.name}` : `Download all tracks in ${collection.name}`}
               >
                 {isDownloadingAll ? <Loader2 size={15} className="spin" /> : <Download size={15} />}
-                <span>{isDownloadingAll ? 'Saving...' : 'Download'}</span>
+                <span>{isDownloadingAll ? 'Cancel' : 'Download'}</span>
               </button>
             )}
 

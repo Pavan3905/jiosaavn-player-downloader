@@ -61,7 +61,7 @@ const extractLeadArtistKey = (item) => {
     return sanitizeHomeText(rawArtist).split(',')[0].toLowerCase().replace(/\s{2,}/g, ' ').trim();
 };
 
-export const getFeedItemDedupeKey = (item) => {
+const getFeedItemDedupeKey = (item) => {
     if (!item) return '';
     const kind = item.cardType || pluralizeType(item.type);
     const titleKey = normalizeTitleForDedupe(item.name || item.title || '');

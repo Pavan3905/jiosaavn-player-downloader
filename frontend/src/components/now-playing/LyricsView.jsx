@@ -3,9 +3,10 @@ import { Check, Copy, FileText, Loader2, RotateCcw } from 'lucide-react'
 import { fetchLyricsCached } from '../../utils/helpers.js'
 import { useAudioTime } from '../../utils/useAudioTime.js'
 
-export function LyricsView({ track, audioRef, active = true, onSeek, onCopyLyrics }) {
+export function LyricsView({ track, audioRef, active = true, currentTimeOverride, onSeek, onCopyLyrics }) {
   const [lyrics, setLyrics] = useState(null)
-  const { currentTime } = useAudioTime(audioRef, active && (!lyrics || Boolean(lyrics.synced)))
+  const audioTime = useAudioTime(audioRef, active && !Number.isFinite(currentTimeOverride) && (!lyrics || Boolean(lyrics.synced)))
+  const currentTime = Number.isFinite(currentTimeOverride) ? currentTimeOverride : audioTime.currentTime
   const [status, setStatus] = useState('idle') // idle | loading | ready | empty | error
   const [retryToken, setRetryToken] = useState(0)
   const [copied, setCopied] = useState(false)

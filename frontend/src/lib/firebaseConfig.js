@@ -6,8 +6,8 @@ export const firebaseConfig = {
 }
 
 export const isFirebaseConfigured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId)
-export const AUTH_HINT_KEY = 'music:authHint'
-export const AUTH_USER_KEY = 'music:authUser'
+const AUTH_HINT_KEY = 'music:authHint'
+const AUTH_USER_KEY = 'music:authUser'
 
 export function readAuthHint() {
   try {

@@ -13,7 +13,7 @@ export function handleImageError(e) {
   img.src = FALLBACK_COVER
 }
 
-export const API_BASE = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL)
+const API_BASE = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL)
   ? import.meta.env.VITE_API_BASE_URL.replace(/\/+$/, '')
   : ''
 
@@ -26,7 +26,7 @@ export function apiUrl(endpoint) {
 
 let domParser = null
 
-export function sanitizeMetadataText(str) {
+function sanitizeMetadataText(str) {
   if (!str) return ''
   return String(str)
     .replace(/''/g, '"')

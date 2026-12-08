@@ -1,13 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Grid2X2, Heart, List, ListMusic, Play, Plus, Search, X } from 'lucide-react'
 import { coverUrl, FALLBACK_COVER, handleImageError } from '../../utils/helpers.js'
+import '../../styles/library-history.css'
 
 export function LibraryPage({
   likes = [],
   playlists = [],
   loading = false,
-  mobileSearchOpen = false,
-  onCloseMobileSearch,
   onOpenLiked,
   onPlayLiked,
   onOpenPlaylist,
@@ -15,16 +14,15 @@ export function LibraryPage({
   onCreatePlaylist
 }) {
   const [filter, setFilter] = useState('')
+  const [filterOpen, setFilterOpen] = useState(false)
   const filterInputRef = useRef(null)
   const [layout, setLayout] = useState(() => {
     try { return localStorage.getItem('music:library-layout') === 'list' ? 'list' : 'grid' } catch { return 'grid' }
   })
 
   useEffect(() => {
-    if (mobileSearchOpen) {
-      requestAnimationFrame(() => filterInputRef.current?.focus?.())
-    }
-  }, [mobileSearchOpen])
+    if (filterOpen) requestAnimationFrame(() => filterInputRef.current?.focus?.())
+  }, [filterOpen])
 
   const changeLayout = (next) => {
     setLayout(next)
@@ -38,28 +36,38 @@ export function LibraryPage({
   }, [playlists, filter])
 
   return (
-    <section className="library-page" aria-label="Your Library">
+    <section className="library-page" aria-label="Library">
       <header className="library-page-head">
-        <h1>Your Library</h1>
+        <h1>Library</h1>
 
         <div className="library-page-tools">
-          <div className={`library-filter-box ${mobileSearchOpen || filter ? 'is-open' : ''}`}>
+          <button
+            type="button"
+            className="library-filter-trigger"
+            onClick={() => setFilterOpen((v) => !v)}
+            aria-label="Filter playlists"
+            aria-expanded={filterOpen}
+          >
             <Search size={15} />
+          </button>
+
+          <div className={`library-filter-box ${filterOpen || filter ? 'is-open' : ''}`}>
+            <Search size={14} />
             <input
               ref={filterInputRef}
               type="search"
-              placeholder="Filter library"
+              placeholder="Filter playlists"
               aria-label="Filter library playlists"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />
-            {(filter || mobileSearchOpen) && (
+            {(filter || filterOpen) && (
               <button
                 type="button"
                 className="icon-btn-sm"
                 onClick={() => {
                   setFilter('')
-                  onCloseMobileSearch?.()
+                  setFilterOpen(false)
                 }}
                 aria-label="Close library filter"
               >
@@ -71,16 +79,16 @@ export function LibraryPage({
           <div className="library-action-group">
             <div className="library-layout-toggle" role="group" aria-label="Playlist layout">
               <button type="button" className={layout === 'grid' ? 'is-active' : ''} onClick={() => changeLayout('grid')} aria-label="Grid view" aria-pressed={layout === 'grid'} title="Grid view">
-                <Grid2X2 size={17} />
+                <Grid2X2 size={16} />
               </button>
               <button type="button" className={layout === 'list' ? 'is-active' : ''} onClick={() => changeLayout('list')} aria-label="List view" aria-pressed={layout === 'list'} title="List view">
-                <List size={18} />
+                <List size={17} />
               </button>
             </div>
 
             <button type="button" className="library-new-btn" onClick={onCreatePlaylist} aria-label="New playlist" title="New playlist">
-              <Plus size={20} />
-              <span className="library-new-text">New<span className="library-new-long"> playlist</span></span>
+              <Plus size={18} />
+              <span className="library-new-text">New playlist</span>
             </button>
           </div>
         </div>
@@ -90,7 +98,7 @@ export function LibraryPage({
         <article className="library-card is-liked-card">
           <button type="button" className="library-card-cover-btn" onClick={onOpenLiked} aria-label="Open Liked Songs">
             <div className="library-card-liked-art">
-              <Heart size={38} fill="currentColor" />
+              <Heart size={36} fill="currentColor" />
             </div>
           </button>
           <div className="library-card-body">
@@ -108,7 +116,7 @@ export function LibraryPage({
               onClick={onPlayLiked}
               aria-label="Play Liked Songs"
             >
-              <Play size={16} fill="currentColor" />
+              <Play size={15} fill="currentColor" />
             </button>
           )}
         </article>
@@ -142,7 +150,7 @@ export function LibraryPage({
                   />
                 ) : (
                   <div className="library-card-placeholder">
-                    <ListMusic size={34} />
+                    <ListMusic size={32} />
                   </div>
                 )}
               </button>
@@ -167,7 +175,7 @@ export function LibraryPage({
                 onClick={() => onPlayPlaylist?.(pl)}
                 aria-label={`Play ${pl.name}`}
               >
-                <Play size={16} fill="currentColor" />
+                <Play size={15} fill="currentColor" />
               </button>
             </article>
           ))

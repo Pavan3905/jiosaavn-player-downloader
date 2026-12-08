@@ -173,7 +173,7 @@ export function Sidebar({
       </aside>
 
       <nav className="mobile-tab-bar" aria-label="Bottom navigation">
-        {NAV_ITEMS.filter(({ id }) => id !== 'search').map(({ id, label, Icon }) => {
+        {NAV_ITEMS.map(({ id, label, Icon }) => {
           const isActive =
             activeRoute === id ||
             (id === 'library' && (activeRoute === 'liked' || activeRoute === 'custom'))

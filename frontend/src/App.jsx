@@ -2,14 +2,43 @@ import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef,
 import { Music2 } from 'lucide-react'
 import { Toast } from './components/Toast.jsx'
 import { isFirebaseConfigured, readAuthHint, readCachedSessionUser } from './lib/firebaseConfig.js'
+import { prefetchHomeFeed } from './lib/queryCache.js'
+import { loadAccountBootstrap } from './lib/bootstrapCache.js'
 
 const loadLandingPage = () => import('./components/LandingPage.jsx')
-if (!readAuthHint()) loadLandingPage()
-const LazyLandingPage = lazy(() => loadLandingPage().then((m) => ({ default: m.LandingPage })))
 const loadAuthView = () => import('./components/AuthView.jsx')
 const loadAuthActions = () => import('./lib/authActions.js')
+const loadAuthenticatedWorkspace = async () => {
+  const [{ AppProviders }, { AppShell }] = await Promise.all([
+    import('./state/AppProviders.jsx'),
+    import('./components/shell/AppShell.jsx')
+  ])
+  return {
+    default: function AuthenticatedWorkspace({ user, showToast, onRequireAuth, themePreference, onSelectTheme }) {
+      return (
+        <AppProviders user={user} showToast={showToast} onRequireAuth={onRequireAuth}>
+          <AppShell themePreference={themePreference} onSelectTheme={onSelectTheme} />
+        </AppProviders>
+      )
+    }
+  }
+}
+
+// Kick off chunk, home feed, and account bootstrap fetches in parallel on boot before components mount
+if (readAuthHint()) {
+  const cached = isFirebaseConfigured ? readCachedSessionUser() : null
+  loadAuthenticatedWorkspace()
+  prefetchHomeFeed()
+  if (cached?.uid) {
+    loadAccountBootstrap(cached.uid).catch(() => {})
+  }
+} else {
+  loadLandingPage()
+}
+
+const LazyLandingPage = lazy(() => loadLandingPage().then((m) => ({ default: m.LandingPage })))
 const LazyAuthView = lazy(() => loadAuthView().then((m) => ({ default: m.AuthView })))
-const LazyWorkspaceShell = lazy(() => import('./components/WorkspaceShell.jsx'))
+const LazyAuthenticatedWorkspace = lazy(loadAuthenticatedWorkspace)
 
 function BootSplash() {
   return (
@@ -46,7 +75,7 @@ export default function App() {
 
   useLayoutEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0b0b0e' : '#fafafb')
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0d0e11' : '#f7f7f5')
   }, [theme])
 
   const selectTheme = useCallback((mode) => {
@@ -104,39 +133,24 @@ export default function App() {
     if (!needsAuthListener) return undefined
     let active = true
     let unsub = () => {}
-    let cancelDefer = null
 
-    const startListener = () => {
-      loadAuthActions().then(({ subscribeAuthState }) => {
+    // Initialize Firebase Auth immediately so ID tokens & UID resolution never stall behind idle timeouts
+    loadAuthActions().then(({ subscribeAuthState }) => {
+      if (!active) return
+      unsub = subscribeAuthState((nextUser) => {
         if (!active) return
-        unsub = subscribeAuthState((nextUser) => {
-          if (!active) return
-          setSession({ ready: true, user: nextUser })
-          if (nextUser) setAuthScreen(null)
-        })
-      }).catch(() => {
-        if (active) setSession({ ready: true, user: null })
+        setSession({ ready: true, user: nextUser })
+        if (nextUser) setAuthScreen(null)
       })
-    }
-
-    if (session.user && !authScreen && typeof window !== 'undefined') {
-      if (typeof window.requestIdleCallback === 'function') {
-        const idleId = window.requestIdleCallback(startListener, { timeout: 900 })
-        cancelDefer = () => window.cancelIdleCallback(idleId)
-      } else {
-        const timer = window.setTimeout(startListener, 0)
-        cancelDefer = () => window.clearTimeout(timer)
-      }
-    } else {
-      startListener()
-    }
+    }).catch(() => {
+      if (active) setSession({ ready: true, user: null })
+    })
 
     return () => {
       active = false
-      cancelDefer?.()
       unsub()
     }
-  }, [needsAuthListener, Boolean(authScreen)])
+  }, [needsAuthListener])
 
   const preloadAuth = useCallback(() => {
     loadAuthView()
@@ -231,12 +245,10 @@ export default function App() {
   return (
     <>
       <Suspense fallback={<BootSplash />}>
-        <LazyWorkspaceShell
+        <LazyAuthenticatedWorkspace
           user={session.user}
-          theme={theme}
           themePreference={themePreference}
           onSelectTheme={selectTheme}
-          onToggleTheme={toggleTheme}
           showToast={showToast}
           onRequireAuth={() => setAuthScreen('signin')}
         />

@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Download, FileText, ListMusic, Loader2, MonitorSpeaker } from 'lucide-react'
+import '../styles/now-playing.css'
 import { extractClampedAccent, getFallbackAccent } from './now-playing/accentColor.js'
 import { PlayerHeader } from './now-playing/PlayerHeader.jsx'
 import { Artwork } from './now-playing/Artwork.jsx'
@@ -490,12 +491,12 @@ export function FullScreenPlayer({
               onChangeTab={setContextTab}
               track={currentTrack}
               audioRef={audioRef}
+              currentTimeOverride={currentTimeOverride}
               active={isOpen}
               onSeek={onSeek}
               onCopyLyrics={onCopyLyrics}
               queue={queue}
               currentIndex={currentIndex}
-              isPlaying={isPlaying}
               onSelectTrack={onSelectTrack}
               onRemoveTrack={onRemoveFromQueue}
               onClearUpcoming={onClearUpcoming}
@@ -519,6 +520,7 @@ export function FullScreenPlayer({
               <LyricsView
                 track={currentTrack}
                 audioRef={audioRef}
+                currentTimeOverride={currentTimeOverride}
                 active={isOpen && sheetMode === 'lyrics'}
                 onSeek={onSeek}
                 onCopyLyrics={onCopyLyrics}
@@ -527,8 +529,6 @@ export function FullScreenPlayer({
               <QueueView
                 queue={queue}
                 currentIndex={currentIndex}
-                currentTrack={currentTrack}
-                isPlaying={isPlaying}
                 onSelectTrack={onSelectTrack}
                 onRemoveTrack={onRemoveFromQueue}
                 onClearUpcoming={onClearUpcoming}

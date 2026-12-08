@@ -1,4 +1,4 @@
-const CACHE_NAME = 'music-pwa-v5';
+const CACHE_NAME = 'music-pwa-v6';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -76,7 +76,7 @@ self.addEventListener('fetch', (event) => {
           }
           return networkRes;
         })
-        .catch(() => caches.match(event.request))
+        .catch(() => caches.match(event.request).then((m) => m || (event.request.mode === 'navigate' ? caches.match('/index.html') : undefined)))
     );
     return;
   }

@@ -4,7 +4,7 @@ const FIREBASE_JWKS = createRemoteJWKSet(
     new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com')
 );
 
-export const getFirebaseProjectId = () =>
+const getFirebaseProjectId = () =>
     (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || '').trim();
 
 export const isFirebaseConfigured = () => Boolean(getFirebaseProjectId());
